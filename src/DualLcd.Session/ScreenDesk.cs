@@ -9,7 +9,7 @@ public sealed class ScreenChannel
 {
     public required string Slot { get; init; }
     public required ScreenFamily Family { get; init; }
-    public PanelModel Model { get; set; } = PanelCatalog.JungleLeopardPf360;
+    public PanelModel Model { get; set; } = PanelCatalog.Trofeo686;
     public PanelLinkMachine Link { get; } = new();
     public BuiltInTheme Theme { get; set; } = BuiltInTheme.Obsidian;
     public ScreenMode Mode { get; set; } = ScreenMode.Custom;
@@ -22,7 +22,6 @@ public sealed class ScreenChannel
     public bool IgnoreConflict { get; set; }
     public UsbId? UserUsb { get; set; }
     public UsbId EffectiveUsb => UserUsb ?? Model.Usb;
-    public string? SerialProfile { get; set; }
     public string? InstanceHash { get; set; }
     public bool NeedsDriver { get; set; }
     public bool Hidden { get; set; }
@@ -30,6 +29,8 @@ public sealed class ScreenChannel
     public CapturedDesktop? OwnCapture { get; set; }
     public CapturedDesktop ActiveCapture(CapturedDesktop shared) => OwnCapture ?? shared;
     public string? BackgroundPath { get; set; }
+    /// <summary>The layout preset drawn in Custom mode; null keeps the classic theme.</summary>
+    public string? LayoutPresetId { get; set; }
     public string? BackgroundKey { get; set; }
     public string? BackgroundWarning { get; set; }
     public IReadOnlyList<int> FrameDelays { get; set; } = [];
@@ -181,7 +182,6 @@ public sealed class ScreenDesk : IDisposable
     private readonly Sparkline _cpu = new(60);
     private readonly Sparkline _gpu = new(60);
     private int _lastSparkSecond = int.MinValue;
-    public ScreenChannel Jungle { get; }
     public ScreenChannel Trofeo { get; }
     public bool Simulation { get; private set; }
     public bool IsDemo => Simulation;
@@ -195,6 +195,37 @@ public sealed class ScreenDesk : IDisposable
     public bool Media { get; set; } = true;
     public TelemetrySnapshot Telemetry { get; private set; }
     public CapturedDesktop Capture { get; } = new();
+    /// <summary>Built-in and user layout presets. The app points this at %LocalAppData%\DualLcd\presets.</summary>
+    public PresetLibrary Presets { get; set; } = new();
+    private readonly PresetCompositor _compositor = new();
+    private LayoutPreset? _keyedPreset;
+    private int _keyedFingerprint;
+    public PresetCompositor Compositor => _compositor;
+
+    public LayoutPreset? ActivePreset(ScreenChannel channel) =>
+        channel.Mode == ScreenMode.Custom ? Presets.Find(channel.LayoutPresetId) : null;
+
+    /// <summary>Zone media, with the screen's classic photo filling the first media zone that has none.</summary>
+    public static string? MediaFor(ScreenChannel channel, LayoutPreset preset, ZoneSpec zone)
+    {
+        if (!string.IsNullOrWhiteSpace(zone.MediaPath))
+            return zone.MediaPath;
+        var first = preset.SafeZones.FirstOrDefault(z => z.Kind == ZoneKind.Media);
+        return ReferenceEquals(first, zone) ? channel.BackgroundPath : null;
+    }
+
+    private int PresetKey(ScreenChannel channel, DateTimeOffset now)
+    {
+        var preset = ActivePreset(channel);
+        if (preset == null)
+            return 0;
+        if (!ReferenceEquals(preset, _keyedPreset))
+        {
+            _keyedPreset = preset;
+            _keyedFingerprint = preset.Fingerprint();
+        }
+        return HashCode.Combine(_keyedFingerprint, _compositor.MediaFrameKey(preset, now, z => MediaFor(channel, preset, z)), _lastSparkSecond);
+    }
     public RollingLog? Log { get; set; }
     private readonly List<string> _notes = [];
     private readonly object _noteGate = new();
@@ -247,7 +278,7 @@ public sealed class ScreenDesk : IDisposable
         lock (_noteGate)
             return _notes.ToArray();
     }
-    public string Banner { get; private set; } = "Simulated preview. Both screens are drawn here even when nothing is plugged in.";
+    public string Banner { get; private set; } = "Simulated preview. Your screen is drawn here even when nothing is plugged in.";
     public ConflictNotice? Conflict { get; private set; }
     public IReadOnlyList<string> Processes { get; private set; } = [];
     public PawnIoStatus Pawn { get; private set; } = PawnIoPolicy.Evaluate(false, null);
@@ -263,16 +294,6 @@ public sealed class ScreenDesk : IDisposable
 
     public ScreenDesk(bool startSimulated = true)
     {
-        Jungle = new ScreenChannel
-        {
-            Slot = "jungle",
-            Family = ScreenFamily.JungleLeopard,
-            Model = PanelCatalog.JungleLeopardPf360,
-            Framebuffer = PanelCatalog.JungleLeopardPf360.Framebuffer,
-            Rotation = MountRotation.Deg90,
-            Brightness = 80,
-            Theme = BuiltInTheme.Obsidian,
-        };
         Trofeo = new ScreenChannel
         {
             Slot = "trofeo",
@@ -298,7 +319,7 @@ public sealed class ScreenDesk : IDisposable
     public void BeginLive()
     {
         Simulation = false;
-        Banner = "Looking for the PF 360 and the Trofeo.";
+        Banner = "Looking for your Trofeo screen.";
         Note("Live mode. Scanning for screens.");
     }
 
@@ -317,89 +338,7 @@ public sealed class ScreenDesk : IDisposable
             DemoSawScreens = true;
     }
 
-    public void AdoptDevice(ScreenChannel channel, UsbId usb, string? serialProfile)
-    {
-        channel.UserUsb = usb;
-        channel.SerialProfile = serialProfile;
-        channel.HasKey = false;
-        channel.LastJpeg = null;
-        Note($"Saved {channel.Model.Product} as {usb.Text}.");
-        if (!string.IsNullOrWhiteSpace(ProfileDirectory))
-            SaveProfiles(ProfileDirectory);
-    }
-
-    public void ClearAdopt(ScreenChannel channel)
-    {
-        channel.UserUsb = null;
-        channel.SerialProfile = null;
-        channel.HasKey = false;
-    }
-
     public void SetDriverNeeded(ScreenChannel channel, bool needed) => channel.NeedsDriver = needed;
-
-    public bool HasJungleCandidate { get; private set; }
-    public bool HasTrofeoCandidate { get; private set; }
-    private readonly HashSet<string> _candidateKeys = new(StringComparer.OrdinalIgnoreCase);
-    private List<DetectedUsb> _candidates = [];
-    public IReadOnlyList<DetectedUsb> Candidates => _candidates;
-
-    private static string CandidateKey(DetectedUsb usb) => $"{usb.Vid:X4}:{usb.Pid:X4}:{usb.Port}";
-
-    public void AddCandidate(DetectedUsb usb, string reason)
-    {
-        if (usb.Vid == 0x33C3)
-            HasJungleCandidate = true;
-        else
-            HasTrofeoCandidate = true;
-        if (!_candidates.Any(c => CandidateKey(c) == CandidateKey(usb)))
-            _candidates = [.. _candidates, usb];
-        if (_candidateKeys.Add(CandidateKey(usb)))
-            Note(reason + " " + usb.Path);
-    }
-
-    private bool IsAdopted(DetectedUsb usb) =>
-        Jungle.UserUsb is { } j && j.Vid == usb.Vid && j.Pid == usb.Pid
-        || Trofeo.UserUsb is { } t && t.Vid == usb.Vid && t.Pid == usb.Pid;
-
-    private void RefreshCandidates(IReadOnlyList<DetectedUsb> devices)
-    {
-        var current = devices.Where(d => d.Candidate && !IsAdopted(d)).ToList();
-        HasJungleCandidate = false;
-        HasTrofeoCandidate = false;
-        _candidates = [];
-        foreach (var usb in current)
-            AddCandidate(usb, "Found a screen that might be yours:");
-        _candidateKeys.IntersectWith(current.Select(CandidateKey));
-    }
-
-    /// <summary>Points a screen slot at a device for a trial without saving it.</summary>
-    public void TryCandidate(ScreenChannel channel, UsbId usb, string? serialProfile, string? instanceHash)
-    {
-        lock (_gate)
-        {
-            channel.UserUsb = usb;
-            channel.SerialProfile = serialProfile;
-            if (!string.IsNullOrWhiteSpace(instanceHash))
-                channel.InstanceHash = instanceHash;
-            channel.HasKey = false;
-            channel.LastJpeg = null;
-            channel.Hidden = false;
-            if (usb.Vid == 0x33C3 && _candidates.Any(c => c.Vid == usb.Vid && c.Pid == usb.Pid))
-            {
-                _candidates = _candidates.Where(c => !(c.Vid == usb.Vid && c.Pid == usb.Pid)).ToList();
-                HasJungleCandidate = _candidates.Any(c => c.Vid == 0x33C3);
-            }
-        }
-        Reclaim(channel);
-        Note($"Trying {usb.Text} for the {channel.Slot} screen.");
-    }
-
-    public void ShowFoundIt(ScreenChannel channel, DateTimeOffset now)
-    {
-        channel.IdentifyStyle = IdentifyStyle.FoundIt;
-        channel.IdentifyUntil = now.AddSeconds(15);
-        HostSignals.SignalFrame();
-    }
 
     private static UsbId? ParseUsb(string? text)
     {
@@ -432,9 +371,7 @@ public sealed class ScreenDesk : IDisposable
     private void EnterSimulationCore()
     {
         Simulation = true;
-        Jungle.Link.MarkSimulated("Simulated PF 360. getInfo on hardware replaces this framebuffer.");
         Trofeo.Link.MarkSimulated("Simulated Trofeo. PM 128 is 1280×480.");
-        Jungle.Warning = null;
         Trofeo.Warning = null;
         Conflict = null;
         Banner = "Simulated preview. Turn simulation off on Windows when the panels are plugged in.";
@@ -454,13 +391,10 @@ public sealed class ScreenDesk : IDisposable
             return;
         var now = DateTimeOffset.UtcNow;
         Simulation = false;
-        Jungle.Link.LeaveSimulation(now);
         Trofeo.Link.LeaveSimulation(now);
-        Jungle.LastJpeg = null;
-        Jungle.LastWire = null;
         Trofeo.LastJpeg = null;
         Trofeo.LastWire = null;
-        Banner = "Looking for the PF 360 and the Trofeo.";
+        Banner = "Looking for your Trofeo screen.";
         Note("Simulation off.");
         RememberMachine();
     }
@@ -469,8 +403,6 @@ public sealed class ScreenDesk : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         channel.Link.Reclaim(now);
-        if (channel.Model.Usb.Pid == 0x7792)
-            channel.Link.EnforceQuietUntil(now + TimeSpan.FromSeconds(10));
         channel.Warning = null;
         Note($"Retry {channel.Model.Product}.");
     }
@@ -499,8 +431,6 @@ public sealed class ScreenDesk : IDisposable
         channel.Model = model;
         channel.Framebuffer = model.Framebuffer;
         channel.DimPixels = model.Family == ScreenFamily.Trofeo;
-        if (model.Id == "jl-pf360" || model.Id == "jl-pf360-7792")
-            channel.Rotation = MountRotation.Deg90;
         if (model.Id == "trofeo-11.3")
             Apply113Size();
         Note($"Selected {model.Product}.");
@@ -528,15 +458,6 @@ public sealed class ScreenDesk : IDisposable
             VirtualMonitor = size,
             VirtualFallback = Trofeo113Sizes.Fallback(Trofeo113Height),
         };
-    }
-
-    public bool ApplyHongtaiIdentity(ScreenChannel channel, HongtaiIdentity identity)
-    {
-        channel.Framebuffer = identity.Native;
-        channel.DimPixels = identity.Path != HongtaiPath.Family;
-        channel.LastJpeg = null;
-        channel.LastWire = null;
-        return channel.Link.BeginStreaming($"{identity.Model} {identity.Native} fw {identity.Version ?? "?"}");
     }
 
     public void ApplyTrofeoHid(ScreenChannel channel, byte pm, byte sub)
@@ -572,7 +493,6 @@ public sealed class ScreenDesk : IDisposable
 
     public void OnSuspend()
     {
-        Jungle.Link.Suspend();
         Trofeo.Link.Suspend();
         Banner = "Asleep. Panel handles are closed.";
         Note("Suspend. Handles closed.");
@@ -580,25 +500,15 @@ public sealed class ScreenDesk : IDisposable
 
     public void OnResume(DateTimeOffset now)
     {
-        Jungle.Link.Resume(now);
         Trofeo.Link.Resume(now);
-        QuietIf7792(Jungle, now);
-        QuietIf7792(Trofeo, now);
         GpuSession.OnWake();
-        Banner = "Awake. Full re-init in 2 seconds. The PF 360 is not trusted across sleep. The GPU session is reopened so a cached NVML handle is not reused.";
+        Banner = "Awake. Full re-init in 2 seconds. The GPU session is reopened so a cached NVML handle is not reused.";
         Note("Resume. Panel re-init scheduled. GPU session marked stale.");
     }
 
     public void MarkTransportClosed(ScreenChannel channel, DateTimeOffset now, string reason)
     {
         channel.Link.Fail(now, reason);
-        QuietIf7792(channel, now);
-    }
-
-    private static void QuietIf7792(ScreenChannel channel, DateTimeOffset now)
-    {
-        if (channel.Model.Usb.Pid == 0x7792)
-            channel.Link.EnforceQuietUntil(now + TimeSpan.FromSeconds(10));
     }
 
     public void Release(ScreenChannel channel)
@@ -619,13 +529,13 @@ public sealed class ScreenDesk : IDisposable
 
     private readonly object _gate = new();
 
-    public void Poll(DateTimeOffset now, IReadOnlyList<DetectedUsb> devices, IReadOnlyList<string> processes, bool openDeniedJungle = false, bool openDeniedTrofeo = false)
+    public void Poll(DateTimeOffset now, IReadOnlyList<DetectedUsb> devices, IReadOnlyList<string> processes, bool openDenied = false)
     {
         lock (_gate)
-            PollCore(now, devices, processes, openDeniedJungle, openDeniedTrofeo);
+            PollCore(now, devices, processes, openDenied);
     }
 
-    private void PollCore(DateTimeOffset now, IReadOnlyList<DetectedUsb> devices, IReadOnlyList<string> processes, bool openDeniedJungle, bool openDeniedTrofeo)
+    private void PollCore(DateTimeOffset now, IReadOnlyList<DetectedUsb> devices, IReadOnlyList<string> processes, bool openDenied)
     {
         ScanCount++;
         Processes = processes;
@@ -634,14 +544,10 @@ public sealed class ScreenDesk : IDisposable
             NoteDemoDevices(devices);
             return;
         }
-        RefreshCandidates(devices);
-        Consider(Jungle, now, devices, processes, openDeniedJungle);
-        Consider(Trofeo, now, devices, processes, openDeniedTrofeo);
-        var warning = Jungle.Warning ?? Trofeo.Warning;
+        Consider(Trofeo, now, devices, processes, openDenied);
+        var warning = Trofeo.Warning;
         Banner = warning ?? "Hardware scan finished.";
-        if (Jungle.Link.Phase == PanelPhase.HeldByOtherApp)
-            Conflict = VendorLock.Notice(new VendorWarning(ScreenFamily.JungleLeopard, "holder", Jungle.Warning ?? ""));
-        else if (Trofeo.Link.Phase == PanelPhase.HeldByOtherApp)
+        if (Trofeo.Link.Phase == PanelPhase.HeldByOtherApp)
             Conflict = VendorLock.Notice(new VendorWarning(ScreenFamily.Trofeo, "holder", Trofeo.Warning ?? ""));
         else
             Conflict = null;
@@ -698,26 +604,18 @@ public sealed class ScreenDesk : IDisposable
 
     public void Tick(DateTimeOffset now)
     {
-        string? junglePath;
-        string? jungleKey;
         string? trofeoPath;
         string? trofeoKey;
-        IReadOnlyList<int> jungleDelays;
         IReadOnlyList<int> trofeoDelays;
         lock (_gate)
         {
-            junglePath = Jungle.BackgroundPath;
-            jungleKey = Jungle.BackgroundKey;
-            jungleDelays = Jungle.FrameDelays;
             trofeoPath = Trofeo.BackgroundPath;
             trofeoKey = Trofeo.BackgroundKey;
             trofeoDelays = Trofeo.FrameDelays;
         }
-        var jungleBackground = PrepareBackground(junglePath, jungleKey, jungleDelays, now);
         var trofeoBackground = PrepareBackground(trofeoPath, trofeoKey, trofeoDelays, now);
         lock (_gate)
         {
-            CommitBackground(Jungle, jungleBackground);
             CommitBackground(Trofeo, trofeoBackground);
             _ticks++;
         }
@@ -739,7 +637,6 @@ public sealed class ScreenDesk : IDisposable
     public TimeSpan NextWake(DateTimeOffset now)
     {
         var wait = Simulation ? TimeSpan.FromMilliseconds(250) : PerformancePlan.ComposeGap;
-        Consider(Jungle, PerformancePlan.PfResend);
         Consider(Trofeo, PerformancePlan.TrofeoResend);
         return wait;
 
@@ -795,14 +692,12 @@ public sealed class ScreenDesk : IDisposable
                 _gpu.Push(double.NaN);
             _lastSparkSecond = second;
         }
-        Push(Jungle, now, PerformancePlan.PfResend);
         Push(Trofeo, now, PerformancePlan.TrofeoResend);
     }
 
     public string Diagnostics(DateTimeOffset now) => DiagnosticsReport.Build(
         now,
         Simulation,
-        Jungle.Summary,
         Trofeo.Summary,
         Pawn,
         Processes,
@@ -821,16 +716,16 @@ public sealed class ScreenDesk : IDisposable
         ForceFullHeight = channel.ForceFullHeight,
         Trofeo113Height = Trofeo113Height,
         BackgroundPath = channel.BackgroundPath,
+        LayoutPresetId = channel.LayoutPresetId,
         UserUsb = channel.UserUsb?.Text,
-        SerialProfile = channel.SerialProfile,
         InstanceHash = channel.InstanceHash,
         Hidden = channel.Hidden,
     };
 
     public void Apply(ScreenProfile profile)
     {
-        var channel = profile.Slot == Trofeo.Slot ? Trofeo : Jungle;
-        if (profile.Slot is not ("jungle" or "trofeo") || profile.Slot != channel.Slot)
+        var channel = Trofeo;
+        if (profile.Slot != channel.Slot)
             return;
         if (PanelCatalog.ById(profile.PanelId) is { } model && model.Family == channel.Family)
             SelectModel(channel, model.Id);
@@ -846,8 +741,8 @@ public sealed class ScreenDesk : IDisposable
         channel.OverlayOnCapture = profile.OverlayOnCapture;
         channel.ForceFullHeight = profile.ForceFullHeight;
         channel.BackgroundPath = profile.BackgroundPath;
+        channel.LayoutPresetId = profile.LayoutPresetId;
         channel.Hidden = profile.Hidden;
-        channel.SerialProfile = profile.SerialProfile;
         channel.InstanceHash = profile.InstanceHash;
         channel.UserUsb = ParseUsb(profile.UserUsb);
         LoadBackground(channel, DateTimeOffset.UtcNow);
@@ -885,13 +780,11 @@ public sealed class ScreenDesk : IDisposable
 
     /// <summary>Everything SaveProfiles writes, as one string, so autosave can tell when something changed.</summary>
     public string ProfileSnapshot() =>
-        System.Text.Json.JsonSerializer.Serialize(Profile(Jungle)) + "\n" +
         System.Text.Json.JsonSerializer.Serialize(Profile(Trofeo)) + "\n" +
         System.Text.Json.JsonSerializer.Serialize(new MachineFile(CpuLabel, ChosenGpu, Simulation, PerformancePlan.Mode.ToString()));
 
     public void SaveProfiles(string directory)
     {
-        ProfileStore.Save(directory, Profile(Jungle));
         ProfileStore.Save(directory, Profile(Trofeo));
         ProfileStore.SaveDocument(directory, "machine.json",
             System.Text.Json.JsonSerializer.Serialize(new MachineFile(CpuLabel, ChosenGpu, Simulation, PerformancePlan.Mode.ToString())));
@@ -899,10 +792,7 @@ public sealed class ScreenDesk : IDisposable
 
     public void LoadProfiles(string directory)
     {
-        var jungle = ProfileStore.TryLoad(directory, Jungle.Slot);
         var trofeo = ProfileStore.TryLoad(directory, Trofeo.Slot);
-        if (jungle != null)
-            Apply(jungle);
         if (trofeo != null)
             Apply(trofeo);
         var machineJson = ProfileStore.TryReadDocument(directory, "machine.json");
@@ -985,8 +875,8 @@ public sealed class ScreenDesk : IDisposable
         var (oriented, owned) = FrameFit.Orient(frame, rotation, framebuffer);
         if (channel.DimPixels)
             FrameFit.Dim(oriented, channel.Brightness);
-        int max = channel.Family == ScreenFamily.JungleLeopard ? HongtaiCodec.MaxJpeg : TrofeoHid.MaxJpeg;
-        int target = channel.Family == ScreenFamily.JungleLeopard ? HongtaiCodec.TargetJpeg : 350_000;
+        int max = TrofeoHid.MaxJpeg;
+        int target = 350_000;
         byte[] jpeg;
         try
         {
@@ -1041,7 +931,7 @@ public sealed class ScreenDesk : IDisposable
         if (channel.IdentifyStyle == IdentifyStyle.FoundIt && channel.IdentifyUntil > now)
             return ThemeStudio.FoundIt(design, channel.Model.Product);
         if (channel.IdentifyUntil > now)
-            return ThemeStudio.Identify(design, channel.Model.Product, channel.Family == ScreenFamily.JungleLeopard ? ThemeStudio.Amber : ThemeStudio.Crimson);
+            return ThemeStudio.Identify(design, channel.Model.Product, ThemeStudio.Crimson);
         if (channel.Mode == ScreenMode.VirtualMonitor)
         {
             SKBitmap captured;
@@ -1072,6 +962,17 @@ public sealed class ScreenDesk : IDisposable
             }
             return fitted;
         }
+        if (ActivePreset(channel) is { } preset)
+        {
+            _compositor.Sample(Telemetry, now);
+            if (preset.SafeZones.Any(z => z.Kind is ZoneKind.ScreenMirror or ZoneKind.VirtualMonitorMirror))
+            {
+                var desktop = channel.ActiveCapture(Capture);
+                lock (desktop.Sync)
+                    return _compositor.Render(preset, design, Telemetry, now, z => MediaFor(channel, preset, z), desktop.Frame);
+            }
+            return _compositor.Render(preset, design, Telemetry, now, z => MediaFor(channel, preset, z));
+        }
         return ThemeStudio.Render(theme, design, Telemetry, now, _cpu.Values(), _gpu.Values(), background, scale, hudOnly: false);
     }
 
@@ -1096,7 +997,7 @@ public sealed class ScreenDesk : IDisposable
         if (channel.Hidden)
             return;
         var usb = channel.EffectiveUsb;
-        var present = devices.Any(d => d.Vid == usb.Vid && d.Pid == usb.Pid && (!d.Candidate || channel.UserUsb == usb));
+        var present = devices.Any(d => d.Vid == usb.Vid && d.Pid == usb.Pid);
         if (!present)
         {
             var sibling = devices.FirstOrDefault(d => PanelCatalog.Match(d.Vid, d.Pid).Any(m => m.Family == channel.Family));
@@ -1142,12 +1043,8 @@ public sealed class ScreenDesk : IDisposable
         {
             if (channel.Link.Hold == HeldReason.PortBusy && present)
             {
-                var wait = usb.Pid == 0x7792 ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(5);
-                if (now - channel.Link.HeldAt >= wait)
-                {
+                if (now - channel.Link.HeldAt >= TimeSpan.FromSeconds(5))
                     channel.Link.Reclaim(now);
-                    QuietIf7792(channel, now);
-                }
                 return;
             }
             if (channel.Link.Hold != HeldReason.Vendor)
@@ -1155,9 +1052,7 @@ public sealed class ScreenDesk : IDisposable
             if (!channel.IgnoreConflict && VendorLock.Find(channel.Family, processes) != null)
                 return;
             channel.Link.Reclaim(now);
-            QuietIf7792(channel, now);
-            if (channel.Model.Usb.Pid != 0x7792)
-                channel.Link.EnforceQuietUntil(now + ReconnectSchedule.HotplugDebounce);
+            channel.Link.EnforceQuietUntil(now + ReconnectSchedule.HotplugDebounce);
             return;
         }
         if (channel.Link.Phase is PanelPhase.Missing or PanelPhase.Backoff)
@@ -1185,14 +1080,6 @@ public sealed class ScreenDesk : IDisposable
 
     private static void PublishWire(ScreenChannel channel, byte[] jpeg)
     {
-        if (channel.Family == ScreenFamily.JungleLeopard)
-        {
-            channel.EnsureWire(jpeg.Length + 32);
-            int n = WireImage.WriteHongtai(channel.Wire, jpeg);
-            channel.WireLength = n;
-            channel.LastWire = channel.Wire.AsSpan(0, n).ToArray();
-            return;
-        }
         if (channel.Model.Transport == TransportKind.Hid)
         {
             int payload = 20 + jpeg.Length;
@@ -1267,7 +1154,8 @@ public sealed class ScreenDesk : IDisposable
             PerformancePlan.ClockTick(now, portrait),
             channel.Theme == BuiltInTheme.Crimson ? _lastSparkSecond : 0,
             Capture.Version,
-            fp);
+            fp,
+            PresetKey(channel, now));
     }
 
     private static int Quant(double? value, int step) =>
@@ -1317,9 +1205,8 @@ public sealed class ScreenDesk : IDisposable
             return false;
         bool theme(ScreenChannel c) => !c.Paused && c.Mode != ScreenMode.VirtualMonitor
             && c.Link.Phase is PanelPhase.Streaming or PanelPhase.Simulated;
-        bool hud = (Jungle.Mode == ScreenMode.VirtualMonitor && Jungle.OverlayOnCapture)
-            || (Trofeo.Mode == ScreenMode.VirtualMonitor && Trofeo.OverlayOnCapture);
-        return theme(Jungle) || theme(Trofeo) || hud || PreviewWanted;
+        bool hud = (Trofeo.Mode == ScreenMode.VirtualMonitor && Trofeo.OverlayOnCapture);
+        return theme(Trofeo) || hud || PreviewWanted;
     }
 
     private int _disposed;
@@ -1351,15 +1238,13 @@ public sealed class ScreenDesk : IDisposable
             return;
         lock (_gate)
         {
-            RetireBitmap(Jungle.Background);
             RetireBitmap(Trofeo.Background);
-            RetireBitmap(Jungle.Thumb);
             RetireBitmap(Trofeo.Thumb);
-            Jungle.Background = null;
             Trofeo.Background = null;
-            Jungle.Thumb = null;
             Trofeo.Thumb = null;
             DrainRetired();
+            if (_ticks == 0)
+                _compositor.Dispose();
             lock (Capture.Sync)
             {
                 Capture.Frame?.Dispose();
@@ -1413,6 +1298,6 @@ public sealed class JpegQuality
 
 public readonly record struct FrameKey(
     int Theme, int W, int H, int Rotation, int Scale, int Brightness,
-    bool Identify, bool Overlay, bool Virtual, int Background, long Clock, int Spark, int Capture, int Telemetry);
+    bool Identify, bool Overlay, bool Virtual, int Background, long Clock, int Spark, int Capture, int Telemetry, int Preset = 0);
 
 public sealed record DetectedUsb(int Vid, int Pid, string Path, string? Port, string DriverService, bool Candidate = false, string? InstanceHash = null);

@@ -13,4 +13,4 @@ Public builds should switch `PrereqCatalog.TrofeoInfSigning` to attestation:
 3. Ship the Microsoft-signed catalog. Do not import a per-PC self-signed root.
 4. Memory Integrity / HVCI then accepts the driver without a test certificate.
 
-`0416:5302` and every `33C3` device stay on the inbox driver. They are never bound by this INF.
+`0416:5302` stays on the inbox HID driver. It is never bound by this INF.

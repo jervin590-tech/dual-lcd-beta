@@ -22,9 +22,7 @@ public static class WindowsRuntimeHost
     private static Thread? _trofeo;
     private static Thread? _telemetry;
     private static Thread? _capture;
-    private static readonly object _jungleLock = new();
     private static readonly object _trofeoLock = new();
-    private static IDisposable? _jungleHandle;
     private static IDisposable? _trofeoHandle;
     private static IntPtr _deviceNotify;
     private static LhmGpuSession? Sensors;
@@ -122,7 +120,7 @@ public static class WindowsRuntimeHost
                         desk.AddNote("Demo scan: " + ex.Message);
                     }
                 }
-                WaitTransport(cancel, 200, HostSignals.Jungle);
+                WaitTransport(cancel, 200, HostSignals.Render);
                 continue;
             }
             var now = DateTimeOffset.UtcNow;
@@ -130,15 +128,14 @@ public static class WindowsRuntimeHost
             {
             List<DetectedUsb> devices = _lastDevices;
             string[] names = [];
-            bool opening = desk.Jungle.Link.Phase is PanelPhase.Backoff or PanelPhase.Handshake
-                || desk.Trofeo.Link.Phase is PanelPhase.Backoff or PanelPhase.Handshake;
-            bool held = desk.Jungle.Link.Phase == PanelPhase.HeldByOtherApp || desk.Trofeo.Link.Phase == PanelPhase.HeldByOtherApp;
-            bool streaming = desk.Jungle.Link.Phase == PanelPhase.Streaming && desk.Trofeo.Link.Phase == PanelPhase.Streaming;
+            bool opening = desk.Trofeo.Link.Phase is PanelPhase.Backoff or PanelPhase.Handshake;
+            bool held = desk.Trofeo.Link.Phase == PanelPhase.HeldByOtherApp;
+            bool streaming = desk.Trofeo.Link.Phase == PanelPhase.Streaming;
             if (Scans.Due(now, ScanSchedule.Interval(opening, held, streaming)))
             {
                 devices = Scan();
                 _lastDevices = devices;
-                bool denied = _deniedJungle || _deniedTrofeo;
+                bool denied = _deniedTrofeo;
                 if (!ScanSchedule.WantProcessList(streaming, denied))
                 {
                     names = _lastNames;
@@ -147,35 +144,18 @@ public static class WindowsRuntimeHost
                 names = VendorProcessNames();
                 _lastNames = names;
                 polled:
-                desk.Poll(now, devices, names, _deniedJungle, _deniedTrofeo);
-                _deniedJungle = false;
+                desk.Poll(now, devices, names, _deniedTrofeo);
                 _deniedTrofeo = false;
-            }
-            lock (_jungleLock)
-            {
-                _jungleHandle = OpenIfHandshake(desk, desk.Jungle, _jungleHandle, now, devices);
-                WriteIfDue(desk, desk.Jungle, _jungleHandle, now);
-                if (desk.Jungle.Link.CloseHandles)
-                {
-                    _jungleHandle?.Dispose();
-                    _jungleHandle = null;
-                    desk.Jungle.Link.ConsumeCloseRequest();
-                }
             }
             }
             catch (Exception ex)
             {
                 desk.AddNote("Transport: " + ex.Message);
-                WaitTransport(cancel, 500, HostSignals.Jungle);
+                WaitTransport(cancel, 500, HostSignals.Render);
             }
-            if (!desk.Jungle.Link.CloseHandles && !desk.Trofeo.Link.CloseHandles)
+            if (!desk.Trofeo.Link.CloseHandles)
                 HandlesClosed.Set();
-            WaitTransport(cancel, TransportWait(desk), HostSignals.Jungle);
-        }
-        lock (_jungleLock)
-        {
-            _jungleHandle?.Dispose();
-            _jungleHandle = null;
+            WaitTransport(cancel, TransportWait(desk), HostSignals.Render);
         }
     }
 
@@ -219,7 +199,7 @@ public static class WindowsRuntimeHost
     private static string[] VendorProcessNames()
     {
         var names = new List<string>();
-        foreach (var needle in VendorLock.JungleProcesses.Concat(VendorLock.TrofeoProcesses).Concat(VendorLock.SharedProcesses))
+        foreach (var needle in VendorLock.TrofeoProcesses.Concat(VendorLock.SharedProcesses))
         {
             Process[] found;
             try
@@ -259,34 +239,10 @@ public static class WindowsRuntimeHost
         if (channel.Link.Phase != PanelPhase.Handshake || current != null)
             return current;
         HandlesClosed.Reset();
-        SerialByteLink? link = null;
         HidPanelLink? hid = null;
         TrofeoBulkPort? bulk = null;
         try
         {
-            if (channel.Family == ScreenFamily.JungleLeopard)
-            {
-                var usb = channel.EffectiveUsb;
-                var port = devices.FirstOrDefault(d => d.Vid == usb.Vid && d.Pid == usb.Pid)?.Port;
-                if (string.IsNullOrWhiteSpace(port))
-                {
-                    desk.MarkTransportClosed(channel, now, "COM port not resolved");
-                    return null;
-                }
-                var line = SerialLadder.Parse(channel.SerialProfile);
-                link = new SerialByteLink(port, line.Baud, line.Dtr, line.Rts);
-                var session = new HongtaiSession(link, usb.Pid, channel.Framebuffer, PerformancePlan.PfResend, new SleepPacer());
-                var identity = session.Open();
-                if (!desk.ApplyHongtaiIdentity(channel, identity))
-                {
-                    try { session.Close(); } catch (Exception) { }
-                    link.Dispose();
-                    return null;
-                }
-                var opened = link;
-                link = null;
-                return new SerialSession(opened, session);
-            }
             if (channel.Model.Transport is TransportKind.LyBulk or TransportKind.Ly1Bulk)
             {
                 bulk = TrofeoBulkPort.TryOpen(channel.Model.Usb.Vid, channel.Model.Usb.Pid, out var bulkError);
@@ -320,19 +276,14 @@ public static class WindowsRuntimeHost
         }
         catch (UnauthorizedAccessException ex)
         {
-            link?.Dispose();
             hid?.Dispose();
             bulk?.Dispose();
             channel.Link.Held(ex.Message, HeldReason.PortBusy, now);
-            if (channel.Family == ScreenFamily.JungleLeopard)
-                _deniedJungle = true;
-            else
-                _deniedTrofeo = true;
+            _deniedTrofeo = true;
             return null;
         }
         catch (Exception ex)
         {
-            link?.Dispose();
             hid?.Dispose();
             bulk?.Dispose();
             desk.MarkTransportClosed(channel, now, ex.Message);
@@ -340,11 +291,8 @@ public static class WindowsRuntimeHost
         }
     }
 
-    private static bool _deniedJungle;
     private static bool _deniedTrofeo;
-    private static int _jungleSeq;
     private static int _trofeoSeq;
-    private static int _jungleResend;
     private static int _trofeoResend;
 
     private static void WriteIfDue(ScreenDesk desk, ScreenChannel channel, IDisposable? transport, DateTimeOffset now)
@@ -353,39 +301,7 @@ public static class WindowsRuntimeHost
             return;
         TransportGuard.Write(desk, channel, now, () =>
         {
-            if (transport is SerialSession serial)
-            {
-                bool fresh = channel.FrameSeq != _jungleSeq && channel.LastJpeg != null;
-                bool resend = channel.ResendSeq != _jungleResend && channel.LastWire != null;
-                if (fresh)
-                {
-                    serial.Session.Show(channel.LastJpeg!, now);
-                    _jungleSeq = channel.FrameSeq;
-                    _jungleResend = channel.ResendSeq;
-                }
-                else if (resend)
-                {
-                    if (channel.LastWire != null)
-                        serial.Session.ResendCached(channel.LastWire, now);
-                    else
-                        serial.Session.Resend(now);
-                    _jungleResend = channel.ResendSeq;
-                }
-                else if (serial.Session.KeepaliveDue(now))
-                    serial.Session.Resend(now);
-                var scratch = new byte[64];
-                int n = serial.Link.Read(scratch);
-                if (n > 0)
-                    serial.Session.Ingest(scratch.AsSpan(0, n));
-                if (channel.Model.Usb.Pid == 0x7788 && channel.Brightness != channel.SentBrightness)
-                {
-                    serial.Session.SetBrightness(channel.Brightness);
-                    channel.SentBrightness = channel.Brightness;
-                }
-                if (serial.Session.Fault != null)
-                    desk.MarkTransportClosed(channel, now, serial.Session.Fault);
-            }
-            else if (transport is HidPanelLink hid && channel.LastWire != null && (channel.FrameSeq != _trofeoSeq || channel.ResendSeq != _trofeoResend))
+            if (transport is HidPanelLink hid && channel.LastWire != null && (channel.FrameSeq != _trofeoSeq || channel.ResendSeq != _trofeoResend))
             {
                 hid.WriteReports(TrofeoHid.Reports(channel.LastWire));
                 _trofeoSeq = channel.FrameSeq;
@@ -413,7 +329,7 @@ public static class WindowsRuntimeHost
                 && TrofeoBulkPort.IsPresent(model.Usb.Vid, model.Usb.Pid, out var path))
                 bulk.Add((model.Usb.Vid, model.Usb.Pid, path ?? model.Usb.Text));
         }
-        return DeviceScan.Build(SerialPortInventory.Scan(), hid, bulk).ToList();
+        return DeviceScan.Build(hid, bulk).ToList();
     }
 
     private static void TelemetryLoop(ScreenDesk desk, CancellationToken cancel)
@@ -454,7 +370,7 @@ public static class WindowsRuntimeHost
                     desk.SetAdapters(VideoControllers());
                     _hwCacheAt = now;
                 }
-                int vm = (desk.Jungle.Mode == ScreenMode.VirtualMonitor ? 1 : 0) + (desk.Trofeo.Mode == ScreenMode.VirtualMonitor ? 1 : 0);
+                int vm = (desk.Trofeo.Mode == ScreenMode.VirtualMonitor ? 1 : 0);
                 if (desk.ChosenGpu != null && vm > 0)
                 {
                     try
@@ -612,7 +528,7 @@ public static class WindowsRuntimeHost
             while (!cancel.IsCancellationRequested)
             {
                 captures.Sync();
-                if (desk.Jungle.Mode == ScreenMode.VirtualMonitor || desk.Trofeo.Mode == ScreenMode.VirtualMonitor)
+                if (desk.Trofeo.Mode == ScreenMode.VirtualMonitor)
                     DisplayArranger.Reverify(desk);
                 cancel.WaitHandle.WaitOne(250);
             }
@@ -672,17 +588,6 @@ public static class WindowsRuntimeHost
         public ulong TotalVirtual;
         public ulong AvailVirtual;
         public ulong AvailExtendedVirtual;
-    }
-
-    private sealed class SerialSession(SerialByteLink link, HongtaiSession session) : IDisposable
-    {
-        public SerialByteLink Link { get; } = link;
-        public HongtaiSession Session { get; } = session;
-        public void Dispose()
-        {
-            try { Session.Close(); } catch (Exception) { }
-            Link.Dispose();
-        }
     }
 }
 
@@ -819,7 +724,7 @@ public sealed class VendorWindowNative : IVendorWindows
 {
     public IReadOnlyList<string> Running(ScreenFamily family)
     {
-        var names = family == ScreenFamily.JungleLeopard ? VendorLock.JungleProcesses : VendorLock.TrofeoProcesses;
+        var names = VendorLock.TrofeoProcesses;
         var found = new List<string>();
         foreach (var name in names)
         {

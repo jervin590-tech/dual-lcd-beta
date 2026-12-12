@@ -7,28 +7,6 @@ namespace DualLcd.Core;
 /// </summary>
 public static class PanelCatalog
 {
-    public static readonly PanelModel JungleLeopardPf360 = new(
-        "jl-pf360",
-        ScreenFamily.JungleLeopard,
-        "Jungle Leopard PF 360",
-        new UsbId(0x33C3, 0x7788),
-        TransportKind.UsbSerial,
-        new SizePx(960, 480),
-        new SizePx(480, 960),
-        new SizePx(960, 1920),
-        "USB CDC COM port, inbox usbser, 2 Mbaud 8N1 DTR on. getInfo supplies the real JPEG size. Portrait view is a host rotation of the 960×480 framebuffer Krux verified.");
-
-    public static readonly PanelModel JungleLeopardPf360Pid7792 = new(
-        "jl-pf360-7792",
-        ScreenFamily.JungleLeopard,
-        "Jungle Leopard PF 360 (7792)",
-        new UsbId(0x33C3, 0x7792),
-        TransportKind.UsbSerial,
-        new SizePx(960, 480),
-        new SizePx(480, 960),
-        new SizePx(960, 1920),
-        "Same Hongtai frames. 7792 is several products; width, height and version from getInfo decide PF 360 versus the 9.16\" Majesty path.");
-
     public static readonly PanelModel Trofeo686 = new(
         "trofeo-6.86",
         ScreenFamily.Trofeo,
@@ -75,8 +53,6 @@ public static class PanelCatalog
 
     public static IReadOnlyList<PanelModel> All { get; } =
     [
-        JungleLeopardPf360,
-        JungleLeopardPf360Pid7792,
         Trofeo686,
         Trofeo916,
         Trofeo916Ly1,
@@ -91,8 +67,6 @@ public static class PanelCatalog
 
     public static ScreenFamily? MatchFamily(int vid, int pid)
     {
-        if (vid == 0x33C3 && pid != 0xF101)
-            return ScreenFamily.JungleLeopard;
         if (vid == 0x0416 && pid is 0x5302 or 0x5408 or 0x5409)
             return ScreenFamily.Trofeo;
         return null;

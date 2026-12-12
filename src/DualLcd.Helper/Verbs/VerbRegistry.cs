@@ -132,7 +132,7 @@ public sealed class SelfTestVerb : IHelperVerb
                 failures.Add(what);
         }
         Expect(!HelperProtocol.TryParse(["--bind-winusb", "--vid", "0416", "--pid", "5302"], out _, out _), "5302 must be refused");
-        Expect(!HelperProtocol.TryParse(["--bind-winusb", "--vid", "33C3", "--pid", "7814"], out _, out _), "33C3 must be refused");
+        Expect(!HelperProtocol.TryParse(["--bind-winusb", "--vid", "1A86", "--pid", "7523"], out _, out _), "Non-Trofeo devices must be refused");
         Expect(HelperProtocol.TryParse(["--bind-winusb", "--vid", "0416", "--pid", "5408"], out _, out _), "5408 must be accepted");
         Expect(HelperProtocol.TryParse(["--bind-winusb", "--vid", "0416", "--pid", "5409"], out _, out _), "5409 must be accepted");
         Expect(!HelperProtocol.TryParse(["--setup-all", "C:\\Windows\\evil.exe"], out _, out _), "stray paths must be refused");

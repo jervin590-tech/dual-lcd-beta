@@ -100,7 +100,6 @@ public partial class MainWindow : Window
             _model.Desk.PreviewChannel = null;
             Hide();
             ProcessBudget.SetProcessEco(PerformancePlan.Mode != PerfMode.Normal
-                && _model.Desk.Jungle.Mode != ScreenMode.VirtualMonitor
                 && _model.Desk.Trofeo.Mode != ScreenMode.VirtualMonitor);
         }
     }
@@ -189,7 +188,6 @@ public partial class MainWindow : Window
             _model.Desk.PreviewChannel = null;
             Hide();
             ProcessBudget.SetProcessEco(PerformancePlan.Mode != PerfMode.Normal
-                && _model.Desk.Jungle.Mode != ScreenMode.VirtualMonitor
                 && _model.Desk.Trofeo.Mode != ScreenMode.VirtualMonitor);
             return;
         }
@@ -216,8 +214,6 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private void OnPickJungle(object? sender, RoutedEventArgs e) => _model.JungleSelected = true;
-    private void OnPickTrofeo(object? sender, RoutedEventArgs e) => _model.JungleSelected = false;
     private void OnDemo(object? sender, RoutedEventArgs e)
     {
         if (_model.Desk.IsDemo)
@@ -243,16 +239,6 @@ public partial class MainWindow : Window
     {
         if ((sender as Control)?.DataContext is FixCardState card)
             _model.RunFixCard(card);
-    }
-    private void OnFind(object? sender, RoutedEventArgs e) => _model.OpenFinder();
-    private void OnFinderClose(object? sender, RoutedEventArgs e) => _model.CloseFinder();
-    private async void OnFinderRescan(object? sender, RoutedEventArgs e) => await _model.RescanFinder();
-    private void OnFinderSave(object? sender, RoutedEventArgs e) => _model.FinderSave();
-    private void OnFinderNotThis(object? sender, RoutedEventArgs e) => _model.FinderNotThis();
-    private void OnFinderAct(object? sender, RoutedEventArgs e)
-    {
-        if ((sender as Control)?.DataContext is FinderRow row)
-            _model.FinderAct(row);
     }
     private async void OnCopySupport(object? sender, RoutedEventArgs e)
     {
@@ -302,6 +288,102 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _model.Desk.AddNote(ex.Message);
+        }
+    }
+
+    private void OnLayoutSave(object? sender, RoutedEventArgs e) => _model.Layouts.Save();
+    private void OnLayoutSaveAs(object? sender, RoutedEventArgs e) => _model.Layouts.SaveAs();
+    private void OnLayoutRename(object? sender, RoutedEventArgs e) => _model.Layouts.Rename();
+    private void OnLayoutDuplicate(object? sender, RoutedEventArgs e) => _model.Layouts.Duplicate();
+    private void OnLayoutDelete(object? sender, RoutedEventArgs e) => _model.Layouts.Delete();
+    private void OnLayoutAccent(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is string color)
+            _model.Layouts.SetAccent(color);
+    }
+    private void OnSlotAdd(object? sender, RoutedEventArgs e)
+    {
+        if (_model.Layouts.SelectedZone is { } zone)
+            _model.Layouts.AddSlot(zone);
+    }
+    private void OnSlotRemove(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is SlotItem slot)
+            _model.Layouts.RemoveSlot(slot);
+    }
+    private void OnZoneMediaClear(object? sender, RoutedEventArgs e)
+    {
+        if (_model.Layouts.SelectedZone is { } zone)
+            _model.Layouts.SetZoneMedia(zone, null);
+    }
+    private async void OnZoneMedia(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_model.Layouts.SelectedZone is not { } zone)
+                return;
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Photo or GIF for this part of the screen",
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.gif"] }],
+            });
+            if (files.Count > 0 && files[0].TryGetLocalPath() is { } path)
+                _model.Layouts.SetZoneMedia(zone, path);
+        }
+        catch (Exception ex)
+        {
+            _model.Desk.AddNote(ex.Message);
+        }
+    }
+    private async void OnLayoutImport(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import a layout",
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("Dual LCD layout") { Patterns = ["*.json"] }],
+            });
+            if (files.Count == 0)
+                return;
+            await using var stream = await files[0].OpenReadAsync();
+            using var reader = new StreamReader(stream);
+            var text = await reader.ReadToEndAsync();
+            if (text.Length > 512 * 1024)
+                return;
+            _model.Layouts.Import(text);
+        }
+        catch (Exception ex)
+        {
+            _model.Desk.AddNote("Layout import: " + ex.Message);
+        }
+    }
+    private async void OnLayoutExport(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var json = _model.Layouts.ExportJson();
+            if (json == null)
+                return;
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export this layout",
+                SuggestedFileName = _model.Layouts.ExportName,
+                DefaultExtension = "json",
+                FileTypeChoices = [new FilePickerFileType("Dual LCD layout") { Patterns = ["*.json"] }],
+            });
+            if (file == null)
+                return;
+            await using var stream = await file.OpenWriteAsync();
+            await using var writer = new StreamWriter(stream);
+            await writer.WriteAsync(json);
+            _model.Layouts.NoteExported(file.TryGetLocalPath());
+        }
+        catch (Exception ex)
+        {
+            _model.Desk.AddNote("Layout export: " + ex.Message);
         }
     }
 

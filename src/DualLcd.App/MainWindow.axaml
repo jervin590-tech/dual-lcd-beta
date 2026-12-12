@@ -26,30 +26,21 @@
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="2">
             <TextBlock Text="{Binding DemoBanner}" Foreground="#E8C872" TextWrapping="Wrap"/>
-            <TextBlock Text="Your screens are plugged in. Leave Demo Mode to use them." Foreground="#E8EEF4" IsVisible="{Binding Surface.DemoSawScreens}"/>
+            <TextBlock Text="Your screen is plugged in. Leave Demo Mode to use it." Foreground="#E8EEF4" IsVisible="{Binding Surface.DemoSawScreens}"/>
           </StackPanel>
-          <Button Grid.Column="1" Content="Exit Demo &amp; Scan for Screens" Click="OnExitDemo"/>
+          <Button Grid.Column="1" Content="Exit Demo &amp; Find My Trofeo" Click="OnExitDemo"/>
         </Grid>
       </Border>
       <ScrollViewer Grid.Row="2">
         <StackPanel Margin="20" Spacing="18" MaxWidth="980">
-          <TextBlock Text="1  Pick a screen" FontSize="16" FontWeight="SemiBold"/>
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <Button Click="OnPickJungle" MinWidth="280" HorizontalContentAlignment="Left" Background="#12151C">
-              <StackPanel Margin="8">
-                <TextBlock Text="Cooler screen" FontWeight="SemiBold"/>
-                <TextBlock Text="{Binding Surface.JungleCardTitle}" FontSize="16" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding Surface.JungleCardBody}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
-              </StackPanel>
-            </Button>
-            <Button Click="OnPickTrofeo" MinWidth="280" HorizontalContentAlignment="Left" Background="#12151C">
-              <StackPanel Margin="8">
-                <TextBlock Text="Trofeo screen" FontWeight="SemiBold"/>
-                <TextBlock Text="{Binding Surface.TrofeoCardTitle}" FontSize="16" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding Surface.TrofeoCardBody}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
-              </StackPanel>
-            </Button>
-          </StackPanel>
+          <TextBlock Text="1  Your screen" FontSize="16" FontWeight="SemiBold"/>
+          <Border MinWidth="280" HorizontalAlignment="Left" Background="#12151C" CornerRadius="8" Padding="16,10">
+            <StackPanel>
+              <TextBlock Text="Trofeo screen" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Surface.TrofeoCardTitle}" FontSize="16" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding Surface.TrofeoCardBody}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
+            </StackPanel>
+          </Border>
           <Button Content="{Binding Surface.PrimaryAction}" IsVisible="{Binding ShowMainPrimary}" Click="OnPrimary" HorizontalAlignment="Left" FontSize="15" Padding="18,8"/>
         <Border DataContext="{Binding CloseCard}" IsVisible="{Binding Visible}" Background="#1B2130" BorderBrush="#E8C872" BorderThickness="1" CornerRadius="10" Padding="14">
           <StackPanel Spacing="8">
@@ -83,7 +74,6 @@
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding Surface.ShowCopySupport}">
             <Button Content="Copy Support Info" Click="OnCopySupport"/>
-            <Button Content="Find My Screen" Click="OnFind"/>
             <TextBlock Text="{Binding CopiedText}" VerticalAlignment="Center" Foreground="#7FD18B"/>
           </StackPanel>
           <TextBlock Text="2  Pick a look" FontSize="16" FontWeight="SemiBold"/>
@@ -93,6 +83,120 @@
             <Button Content="My Photo or GIF" Click="OnPhoto"/>
             <Button Content="Wallpaper Engine" Click="OnWallpaper"/>
           </StackPanel>
+          <TextBlock Text="Layouts" FontWeight="SemiBold" Foreground="#E8EEF4"/>
+          <ListBox ItemsSource="{Binding Layouts.Presets}" SelectedItem="{Binding Layouts.SelectedPreset, Mode=TwoWay}" Background="Transparent" MaxHeight="300">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal"/>
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Spacing="4" Margin="2" Width="200">
+                  <Border CornerRadius="6" ClipToBounds="True" Background="#090B10" Height="46">
+                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                  </Border>
+                  <TextBlock Text="{Binding Caption}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <Expander Header="Customize this layout" IsVisible="{Binding Layouts.HasLayout}" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="10" DataContext="{Binding Layouts}">
+              <WrapPanel Orientation="Horizontal">
+                <TextBox Text="{Binding NewName}" Watermark="Layout name" Width="220" Margin="0,0,8,6"/>
+                <Button Content="Save" Click="OnLayoutSave" Margin="0,0,6,6"/>
+                <Button Content="Save As" Click="OnLayoutSaveAs" Margin="0,0,6,6"/>
+                <Button Content="Rename" Click="OnLayoutRename" IsEnabled="{Binding CanEditOwn}" Margin="0,0,6,6"/>
+                <Button Content="Duplicate" Click="OnLayoutDuplicate" Margin="0,0,6,6"/>
+                <Button Content="Delete" Click="OnLayoutDelete" IsEnabled="{Binding CanEditOwn}" Margin="0,0,6,6"/>
+                <Button Content="Import…" Click="OnLayoutImport" Margin="0,0,6,6"/>
+                <Button Content="Export…" Click="OnLayoutExport" Margin="0,0,6,6"/>
+              </WrapPanel>
+              <TextBlock Text="{Binding Status}" Foreground="#7FD18B" TextWrapping="Wrap"/>
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                <TextBlock Text="Accent" VerticalAlignment="Center" Foreground="#9AA4B5" Margin="0,0,12,0"/>
+                <ItemsControl Grid.Column="1" ItemsSource="{Binding Accents}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="6"/>
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Width="28" Height="28" Background="{Binding}" Click="OnLayoutAccent" CornerRadius="14"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Grid.Row="1" Text="Dim" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="0.8" Value="{Binding Dim}" Width="240" HorizontalAlignment="Left"/>
+                <TextBlock Grid.Row="2" Text="Vignette" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                <Slider Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="1" Value="{Binding Vignette}" Width="240" HorizontalAlignment="Left"/>
+                <TextBlock Grid.Row="3" Text="Accent tint" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                <Slider Grid.Row="3" Grid.Column="1" Minimum="0" Maximum="0.6" Value="{Binding TintAlpha}" Width="240" HorizontalAlignment="Left"/>
+              </Grid>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Part of the screen" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                <ComboBox ItemsSource="{Binding Zones}" SelectedItem="{Binding SelectedZone, Mode=TwoWay}" MinWidth="240">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Title}"/>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </StackPanel>
+              <Border Background="#12151C" CornerRadius="10" Padding="12" DataContext="{Binding SelectedZone}" IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel Spacing="8">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Shows" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                    <ComboBox ItemsSource="{Binding $parent[Expander].DataContext.Layouts.Kinds}" SelectedIndex="{Binding KindIndex, Mode=TwoWay}" MinWidth="200"/>
+                  </StackPanel>
+                  <StackPanel Spacing="6" IsVisible="{Binding IsMedia}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="Choose Photo or GIF…" Click="OnZoneMedia"/>
+                      <Button Content="Use My Photo" Click="OnZoneMediaClear"/>
+                      <TextBlock Text="{Binding MediaName}" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="Size" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                      <ComboBox ItemsSource="{Binding $parent[Expander].DataContext.Layouts.Scales}" SelectedIndex="{Binding ScaleIndex, Mode=TwoWay}" MinWidth="120"/>
+                      <TextBlock Text="Zoom" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                      <Slider Minimum="1" Maximum="3" Value="{Binding Zoom}" Width="120"/>
+                      <TextBlock Text="Dim" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                      <Slider Minimum="0" Maximum="0.8" Value="{Binding Dim}" Width="100"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="Move left / right" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                      <Slider Minimum="0" Maximum="1" Value="{Binding PanX}" Width="140"/>
+                      <TextBlock Text="Move up / down" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                      <Slider Minimum="0" Maximum="1" Value="{Binding PanY}" Width="140"/>
+                    </StackPanel>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasCards}">
+                    <TextBlock Text="Card opacity" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+                    <Slider Minimum="0" Maximum="1" Value="{Binding CardAlpha}" Width="140"/>
+                    <CheckBox Content="Frosted glass" IsChecked="{Binding Frosted}"/>
+                  </StackPanel>
+                  <StackPanel Spacing="6" IsVisible="{Binding HasSlots}">
+                    <ItemsControl ItemsSource="{Binding Slots}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                            <ComboBox ItemsSource="{Binding $parent[Expander].DataContext.Layouts.MetricNames}" SelectedIndex="{Binding MetricIndex, Mode=TwoWay}" MinWidth="200"/>
+                            <TextBox Text="{Binding Label}" Watermark="Label (optional)" Width="160"/>
+                            <CheckBox Content="Bar" IsChecked="{Binding ShowBar}"/>
+                            <CheckBox Content="Graph" IsChecked="{Binding ShowSparkline}"/>
+                            <Button Content="Remove" Click="OnSlotRemove"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Add a stat" Click="OnSlotAdd" HorizontalAlignment="Left"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Expander>
           <ToggleSwitch Content="Show a virtual screen (for Wallpaper Engine)" IsChecked="{Binding VirtualMode}"/>
           <Border IsVisible="{Binding WallpaperOpen}" Background="#1B2130" CornerRadius="10" Padding="14">
             <StackPanel Spacing="6">
@@ -124,51 +228,6 @@
           <Button Content="Which screen is this?" Click="OnIdentify" HorizontalAlignment="Left"/>
         </StackPanel>
       </ScrollViewer>
-      <Border Grid.Row="0" Grid.RowSpan="3" Background="#CC0F1115" IsVisible="{Binding FinderOpen}">
-        <Border Background="#161A22" CornerRadius="14" Padding="20" Width="640" MaxHeight="620" VerticalAlignment="Center">
-          <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="Find My Screen" FontSize="20" FontWeight="SemiBold"/>
-              <Button Grid.Column="1" Content="Close" Click="OnFinderClose"/>
-            </Grid>
-            <StackPanel Grid.Row="1" Spacing="6" Margin="0,10">
-              <TextBlock Text="{Binding FinderStatus}" TextWrapping="Wrap" FontSize="15"/>
-              <ProgressBar IsIndeterminate="True" IsVisible="{Binding FinderBusy}" Height="4"/>
-              <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding FinderConfirm}">
-                <Button Content="Yes, Save This Screen" Click="OnFinderSave"/>
-                <Button Content="No, Try Another" Click="OnFinderNotThis"/>
-              </StackPanel>
-              <StackPanel Spacing="4" IsVisible="{Binding FinderNothing}">
-                <TextBlock Text="{Binding CableCheck1}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
-                <TextBlock Text="{Binding CableCheck2}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
-                <TextBlock Text="{Binding CableCheck3}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
-              </StackPanel>
-            </StackPanel>
-            <ScrollViewer Grid.Row="2">
-              <ItemsControl ItemsSource="{Binding FinderRows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Border Background="#12151C" CornerRadius="8" Padding="12" Margin="0,4">
-                      <StackPanel Spacing="4">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
-                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
-                        <TextBlock Text="{Binding Technical}" IsVisible="{Binding ShowTechnical}" FontFamily="Consolas,monospace" FontSize="12" Foreground="#7A8496" TextWrapping="Wrap"/>
-                        <Button Content="{Binding ActionLabel}" IsVisible="{Binding HasAction}" Click="OnFinderAct" HorizontalAlignment="Left"/>
-                      </StackPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-            <CheckBox Grid.Row="3" Content="Show technical details" IsChecked="{Binding FinderShowTechnical}" Margin="0,8,0,0"/>
-            <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
-              <Button Content="Look Again" Click="OnFinderRescan" IsEnabled="{Binding FinderIdle}"/>
-              <Button Content="Copy Support Info" Click="OnCopySupport"/>
-              <TextBlock Text="{Binding CopiedText}" VerticalAlignment="Center" Foreground="#7FD18B"/>
-            </StackPanel>
-          </Grid>
-        </Border>
-      </Border>
     </Grid>
   </SplitView>
 </Window>

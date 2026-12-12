@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -16,13 +15,12 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly string _profiles;
     private readonly string _logs;
+    private readonly string _presets;
     private Bitmap? _preview;
     private WriteableBitmap? _live;
-    private bool _jungleSelected = true;
     private string _page = "Preview";
     private bool _exiting;
     private readonly IFixServices _fix;
-    private readonly ScreenFinderFlow _finder;
     private readonly AutosaveScheduler _autosave;
     private readonly WallpaperChecklist _wallpaper = new();
     private readonly CancellationTokenSource _stop = new();
@@ -35,13 +33,6 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
     private bool _engineInstalled;
     private bool _engineRunning;
     private bool _wallpaperOpen;
-    private bool _finderOpen;
-    private bool _finderBusy;
-    private bool _finderConfirm;
-    private bool _finderShowTechnical;
-    private string _finderStatus = "";
-    private FinderRow? _finderPending;
-    private ProbeResult? _finderProbe;
 
     public DeskViewModel()
     {
@@ -49,11 +40,13 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
         Desk = new ScreenDesk(startSimulated: options.Simulate || !OperatingSystem.IsWindows());
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DualLcd");
         _profiles = Path.Combine(root, "profiles");
+        _presets = Path.Combine(root, "presets");
         _logs = Path.Combine(root, "logs");
         try
         {
             Desk.ProfileDirectory = _profiles;
-            Desk.PreviewChannel = Desk.Jungle;
+            Desk.PreviewChannel = Desk.Trofeo;
+            Desk.Presets = new PresetLibrary(_presets);
             Desk.Log = new RollingLog(_logs);
             Desk.LoadProfiles(_profiles);
         }
@@ -61,6 +54,8 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
         {
             Desk.AddNote("Profiles were not loaded: " + ex.Message);
         }
+        Layouts = new LayoutEditor(Desk, () => Selected, MarkChanged);
+        Layouts.SyncFromChannel();
         _fix = OperatingSystem.IsWindows()
             ? TurnkeyPlatform.CreateFixServices(Desk)
             : new TurnkeyFixServices(Desk, new UnavailableHelperRunner(), new NoVendorWindows(), new NoVirtualDisplayHost());
@@ -70,9 +65,6 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
                 if (card.Busy && card.Slot == slot)
                     card.Report(text, DateTimeOffset.Now);
         });
-        _finder = OperatingSystem.IsWindows()
-            ? TurnkeyPlatform.CreateFinder(Desk)
-            : new ScreenFinderFlow(Desk, new NoScreenInventory());
         _autosave = new AutosaveScheduler(() => DateTimeOffset.Now, () =>
         {
             Directory.CreateDirectory(_profiles);
@@ -83,6 +75,7 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public DeskSurface Surface { get; } = new();
+    public LayoutEditor Layouts { get; }
     public FixCardState CloseCard { get; } = new(FixKind.CloseVendor);
     public FixCardState DriverCard { get; } = new(FixKind.ScreenDriver);
     public FixCardState VirtualCard { get; } = new(FixKind.VirtualDisplay);
@@ -106,15 +99,6 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
     public string WallpaperStep3 => (_wallpaper.FrameChanged ? "✓  " : "○  ") + FixCardTexts.WeStep3;
     public string WallpaperProgress => $"{_wallpaper.Done} of 3 done";
 
-    public bool FinderOpen { get => _finderOpen; private set { if (_finderOpen == value) return; _finderOpen = value; Raise(); } }
-    public bool FinderBusy { get => _finderBusy; private set { if (_finderBusy == value) return; _finderBusy = value; Raise(); Raise(nameof(FinderIdle)); } }
-    public bool FinderIdle => !_finderBusy;
-    public bool FinderConfirm { get => _finderConfirm; private set { if (_finderConfirm == value) return; _finderConfirm = value; Raise(); } }
-    public bool FinderShowTechnical { get => _finderShowTechnical; set { if (_finderShowTechnical == value) return; _finderShowTechnical = value; Raise(); foreach (var row in FinderRows) row.ShowTechnical = value; } }
-    public string FinderStatus { get => _finderStatus; private set { if (_finderStatus == value) return; _finderStatus = value; Raise(); } }
-    public bool FinderNothing => !_finderBusy && FinderRows.Count == 0;
-    public ObservableCollection<FinderRow> FinderRows { get; } = [];
-
     public ScreenDesk Desk { get; }
     public bool AdvancedOpen { get => _advancedOpen; set { if (_advancedOpen == value) return; _advancedOpen = value; Raise(); if (value) RaiseAdvanced(); } }
     public string SavedText { get => _savedText; private set { if (_savedText == value) return; _savedText = value; Raise(); } }
@@ -127,24 +111,9 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
     public bool ShowSensors => Page == "Sensors";
     public bool ShowVirtual => Page == "Virtual";
     public bool ShowSettings => Page == "Settings";
-    public bool JungleSelected
-    {
-        get => _jungleSelected;
-        set
-        {
-            _jungleSelected = value;
-            if (Desk.PreviewWanted)
-                Desk.PreviewChannel = Selected;
-            Raise();
-            Refresh();
-            Surface.Refresh(Desk, Selected, DateTimeOffset.Now);
-            Raise(nameof(ShowMainPrimary));
-        }
-    }
-    public ScreenChannel Selected => JungleSelected ? Desk.Jungle : Desk.Trofeo;
+    public ScreenChannel Selected => Desk.Trofeo;
     public Bitmap? Preview { get => _preview; private set { _preview = value; Raise(); } }
     public string Banner => Desk.Banner;
-    public string JungleStatus => Desk.Jungle.Summary;
     public string TrofeoStatus => Desk.Trofeo.Summary;
     public string SelectedTitle => Selected.Model.Product;
     public string FpsText => $"{Selected.Pushes} frames  ·  {Selected.LatencyMs:0} ms encode";
@@ -184,7 +153,7 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
         : PerformancePlan.Mode == PerfMode.Auto
             ? "Auto: Gaming mode turns on in a fullscreen game."
             : "Performance is normal. Gaming mode slows telemetry and preview.";
-    public bool TrofeoSelected => !JungleSelected;
+    public bool TrofeoSelected => true;
     public bool ShowTrofeo113 => TrofeoSelected && Desk.Trofeo.Model.Id == "trofeo-11.3";
     public int TrofeoModelIndex
     {
@@ -235,7 +204,7 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
     public int ThemeIndex
     {
         get => (int)Selected.Theme;
-        set { if (value >= 0 && value <= 2) Selected.Theme = (BuiltInTheme)value; Raise(); MarkChanged(); }
+        set { if (value >= 0 && value <= 2) { Selected.Theme = (BuiltInTheme)value; Layouts.UseClassic(); } Raise(); MarkChanged(); }
     }
     public int RotationIndex
     {
@@ -324,7 +293,6 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
             }
         }
         Raise(nameof(Banner));
-        Raise(nameof(JungleStatus));
         Raise(nameof(TrofeoStatus));
         Raise(nameof(FpsText));
         Raise(nameof(ResolutionText));
@@ -353,13 +321,14 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
 
     public void FlushSave()
     {
+        Layouts.Flush();
         _autosave.Mark(Desk.ProfileSnapshot(), DateTimeOffset.Now);
         _autosave.Flush();
     }
 
     private void MarkChanged() => _autosave.Mark(Desk.ProfileSnapshot(), DateTimeOffset.Now);
 
-    private int WantedVirtualOutputs() => new[] { Desk.Jungle, Desk.Trofeo }.Count(c => !c.Hidden && c.Mode == ScreenMode.VirtualMonitor);
+    private int WantedVirtualOutputs() => new[] { Desk.Trofeo }.Count(c => !c.Hidden && c.Mode == ScreenMode.VirtualMonitor);
 
     /// <summary>Runs on the UI timer: refreshes the cards, fix cards, autosave and the Wallpaper Engine checklist.</summary>
     public void UiTick()
@@ -400,6 +369,7 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
             VirtualCard.Hide();
         foreach (var card in FixCards)
             card.Tick(now, card.Kind == FixKind.CloseVendor ? TimeSpan.FromSeconds(60) : TimeSpan.FromMinutes(4));
+        Layouts.Tick();
         _autosave.Mark(Desk.ProfileSnapshot(), now);
         _autosave.Tick(now);
         SavedText = _autosave.Status;
@@ -448,11 +418,9 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
             case "Set Up Screen":
                 if (TrofeoDriverGate.Eligible(Selected.Family, Selected.EffectiveUsb))
                     RunDriver();
-                else
-                    OpenFinder();
                 break;
             default:
-                OpenFinder();
+                Retry();
                 break;
         }
     }
@@ -571,112 +539,6 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
         _slowCheckAt = default;
     }
 
-    public async void OpenFinder()
-    {
-        FinderOpen = true;
-        await RescanFinder();
-    }
-
-    public void CloseFinder()
-    {
-        if (FinderConfirm && _finderPending != null)
-            _finder.Reject();
-        FinderConfirm = false;
-        _finderPending = null;
-        _finderProbe = null;
-        FinderOpen = false;
-    }
-
-    public async Task RescanFinder()
-    {
-        if (FinderBusy)
-            return;
-        FinderBusy = true;
-        FinderStatus = FixCardTexts.FinderScanning;
-        try
-        {
-            var entries = await Task.Run(() => _finder.Scan());
-            FinderRows.Clear();
-            foreach (var entry in entries)
-                FinderRows.Add(new FinderRow(entry) { ShowTechnical = FinderShowTechnical });
-            FinderStatus = entries.Count == 0 ? FixCardTexts.FinderNothing : "";
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            Desk.AddNote("Find My Screen: " + ex.Message);
-            FinderStatus = FixCardTexts.FinderNothing;
-        }
-        finally
-        {
-            FinderBusy = false;
-            Raise(nameof(FinderNothing));
-        }
-    }
-
-    public async void FinderAct(FinderRow row)
-    {
-        if (FinderBusy)
-            return;
-        var entry = row.Entry;
-        if (entry.NeedsDriver && entry.Family == ScreenFamily.Trofeo)
-        {
-            JungleSelected = false;
-            FinderOpen = false;
-            RunDriver();
-            return;
-        }
-        if (!entry.CanTest)
-            return;
-        FinderBusy = true;
-        FinderConfirm = false;
-        FinderStatus = FixCardTexts.FinderTesting;
-        try
-        {
-            var probe = await Task.Run(() => _finder.Probe(entry, _stop.Token));
-            if (probe.Found)
-            {
-                JungleSelected = true;
-                _finder.TryConnect(entry, probe, DateTimeOffset.Now);
-                _finderPending = row;
-                _finderProbe = probe;
-                FinderStatus = FixCardTexts.FinderFoundIt;
-                FinderConfirm = true;
-            }
-            else
-                FinderStatus = probe.Busy ? FixCardTexts.FinderBusy : FixCardTexts.FinderNoAnswer;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            Desk.AddNote("Find My Screen: " + ex.Message);
-            FinderStatus = FixCardTexts.FinderNoAnswer;
-        }
-        finally
-        {
-            FinderBusy = false;
-        }
-    }
-
-    public void FinderSave()
-    {
-        if (_finderPending == null || _finderProbe == null)
-            return;
-        _finder.Save(_finderPending.Entry, _finderProbe);
-        _autosave.Prime(Desk.ProfileSnapshot());
-        FinderStatus = FixCardTexts.FinderSaved;
-        FinderConfirm = false;
-        _finderPending = null;
-        _finderProbe = null;
-    }
-
-    public void FinderNotThis()
-    {
-        _finder.Reject();
-        FinderConfirm = false;
-        _finderPending = null;
-        _finderProbe = null;
-        FinderStatus = "";
-    }
-
     public string SupportText() => SupportBundle.Build(Desk, DateTimeOffset.Now, Environment.UserName, Environment.MachineName,
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
@@ -696,7 +558,6 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(TelemetryText));
         Raise(nameof(PawnText));
         Raise(nameof(VirtualText));
-        Raise(nameof(JungleStatus));
         Raise(nameof(TrofeoStatus));
         Raise(nameof(FpsText));
         Raise(nameof(ResolutionText));
@@ -707,7 +568,7 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
         Directory.CreateDirectory(_logs);
         File.WriteAllText(path, Desk.Diagnostics(DateTimeOffset.Now));
     }
-    public string Script() => VirtualDisplayPlan.PowerShell(Desk.Jungle.Model, Desk.Trofeo.Model, Desk.GpuLabel);
+    public string Script() => VirtualDisplayPlan.PowerShell(Desk.Trofeo.Model, Desk.GpuLabel);
     public void Exit() => _exiting = true;
 
     public void Dispose()
@@ -736,32 +597,5 @@ public sealed class DeskViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(ShowTrofeo113));
         Raise(nameof(TrofeoModelIndex));
         Raise(nameof(Trofeo113Index));
-    }
-}
-
-/// <summary>One line on the Find My Screen sheet.</summary>
-public sealed class FinderRow : INotifyPropertyChanged
-{
-    private bool _showTechnical;
-
-    public FinderRow(FinderEntry entry) => Entry = entry;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public FinderEntry Entry { get; }
-    public string Title => Entry.Title;
-    public string Status => Entry.Status;
-    public string Technical => Entry.Technical;
-    public bool HasAction => Entry.CanTest || (Entry.NeedsDriver && Entry.Family == ScreenFamily.Trofeo);
-    public string ActionLabel => Entry.NeedsDriver && Entry.Family == ScreenFamily.Trofeo ? "Set Up Screen" : FixCardTexts.FinderTest;
-    public bool ShowTechnical
-    {
-        get => _showTechnical;
-        set
-        {
-            if (_showTechnical == value)
-                return;
-            _showTechnical = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowTechnical)));
-        }
     }
 }

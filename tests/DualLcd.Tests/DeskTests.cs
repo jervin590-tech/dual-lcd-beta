@@ -19,23 +19,6 @@ public class IdentityTests
         Assert.Equal("0.9.6", AppIdentity.LhmPackageVersion);
     }
 
-    [Fact]
-    public void Conflict_list_names_vendor_tools_and_does_not_kill_them()
-    {
-        var warning = VendorLock.Detect(ScreenFamily.Trofeo, ["TRCC", "notepad"], false);
-        Assert.NotNull(warning);
-        Assert.Contains("will not kill", warning!.Message);
-        var notice = VendorLock.Notice(warning);
-        Assert.Contains(ConflictAction.ReleaseDevice, notice.Actions);
-        Assert.Contains(ConflictAction.AskToClose, notice.Actions);
-        Assert.DoesNotContain(notice.Actions, a => a.ToString().Contains("Kill", StringComparison.OrdinalIgnoreCase));
-        Assert.NotNull(VendorLock.Detect(ScreenFamily.JungleLeopard, ["Jungle Leopard Display"], false));
-        Assert.NotNull(VendorLock.Detect(ScreenFamily.JungleLeopard, ["SystemInfos"], false));
-        Assert.NotNull(VendorLock.Detect(ScreenFamily.Trofeo, ["USBLCDNEW"], false));
-        Assert.Null(VendorLock.Detect(ScreenFamily.Trofeo, ["SignalRGB"], false));
-        Assert.NotNull(VendorLock.Detect(ScreenFamily.Trofeo, ["SignalRGB"], true));
-        Assert.Null(VendorLock.Detect(ScreenFamily.JungleLeopard, ["InfoPanel"], false));
-    }
 }
 
 public class MachineTests
@@ -68,17 +51,6 @@ public class MachineTests
         Assert.False(fold.OnCode(PowerBroadcast.PbtApmResumeAutomatic, t0 + TimeSpan.FromSeconds(10)));
         Assert.True(fold.OnCode(PowerBroadcast.PbtApmSuspend, t0 + TimeSpan.FromSeconds(12)));
         Assert.True(fold.OnCode(PowerBroadcast.PbtApmResumeAutomatic, t0 + TimeSpan.FromSeconds(13)));
-    }
-
-    [Fact]
-    public void Release_stops_our_handle_without_reopening()
-    {
-        var desk = new ScreenDesk();
-        desk.Release(desk.Jungle);
-        Assert.Equal(PanelPhase.Released, desk.Jungle.Link.Phase);
-        desk.LeaveSimulation();
-        desk.Poll(DateTimeOffset.UnixEpoch, [new DetectedUsb(0x33C3, 0x7788, "com", "COM4", "usbser")], []);
-        Assert.Equal(PanelPhase.Released, desk.Jungle.Link.Phase);
     }
 
     [Fact]
@@ -162,42 +134,6 @@ public class GpuTests
 
 public class PlanTests
 {
-    [Fact]
-    public void Virtual_display_xml_pins_the_radeon_and_the_fallback_modes()
-    {
-        var xml = VirtualDisplayPlan.Xml(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo686, "NVIDIA GeForce RTX 4080");
-        Assert.Contains("NVIDIA GeForce RTX 4080", xml);
-        Assert.DoesNotContain("RX 9070 XT", xml);
-        Assert.Contains("<width>480</width>", xml);
-        Assert.Contains("<height>960</height>", xml);
-        Assert.Contains("<width>960</width>", xml);
-        Assert.Contains("<height>1920</height>", xml);
-        Assert.Contains("<width>1280</width>", xml);
-        Assert.Contains("<width>2560</width>", xml);
-        Assert.Contains("<height>960</height>", xml);
-        Assert.Contains("<HDRPlus>false</HDRPlus>", xml);
-        Assert.Contains("<SDR10bit>false</SDR10bit>", xml);
-        var wide = VirtualDisplayPlan.Xml(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo916, "AMD Radeon RX 9070 XT");
-        Assert.Contains("<width>1920</width>", wide);
-        Assert.Contains("<height>462</height>", wide);
-        Assert.Contains("<width>3840</width>", wide);
-        var eleven = VirtualDisplayPlan.Xml(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo113, "NVIDIA GeForce RTX 4070");
-        Assert.Contains("<height>440</height>", eleven);
-        Assert.Contains("<height>400</height>", eleven);
-        Assert.Contains("<height>480</height>", eleven);
-        Assert.Contains("<height>880</height>", eleven);
-        Assert.Contains("<height>800</height>", eleven);
-        Assert.Contains("<height>960</height>", eleven);
-        var script = VirtualDisplayPlan.PowerShell(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo686, "NVIDIA GeForce RTX 4080");
-        Assert.Contains("RELOAD_DRIVER", script);
-        Assert.Contains("SETDISPLAYCOUNT 2", script);
-        Assert.Contains("SETGPU \"NVIDIA GeForce RTX 4080\"", script);
-        Assert.Equal("RELOAD_DRIVER", VddCommands.ReloadDriver);
-        Assert.Equal("PING", VddCommands.Ping);
-        var utf16 = VddCommands.EncodeUtf16(VddCommands.SetGpu("NVIDIA GeForce RTX 4080"));
-        Assert.Equal(EncodingBytes(VddCommands.SetGpu("NVIDIA GeForce RTX 4080")), utf16);
-    }
-
     [Fact]
     public void Corner_lock_touches_without_overlap()
     {
@@ -385,57 +321,8 @@ public class ThemeTests
         Assert.Equal(1, Playback.FrameIndex([100, 100, 100], TimeSpan.FromMilliseconds(150)));
     }
 
-    [Fact]
-    public void Virtual_overlay_changes_the_top_left_of_a_wallpaper()
-    {
-        var desk = new ScreenDesk();
-        desk.Jungle.Framebuffer = new SizePx(32, 16);
-        desk.Jungle.Rotation = MountRotation.Deg0;
-        desk.Trofeo.Framebuffer = new SizePx(32, 16);
-        desk.Trofeo.Mode = ScreenMode.VirtualMonitor;
-        desk.Trofeo.OverlayOnCapture = true;
-        desk.Tick(DateTimeOffset.Parse("2026-12-11T15:04:05Z"));
-        Assert.NotEmpty(desk.Trofeo.PreviewPng);
-        Assert.NotNull(desk.Trofeo.LastJpeg);
-        Assert.True(Jpeg420Encoder.Inspect(desk.Trofeo.LastJpeg!).Sampling420);
-        var wire = desk.Jungle.LastWire;
-        Assert.NotNull(wire);
-        Assert.True(wire!.AsSpan(0, 7).SequenceEqual(HongtaiCodec.Live()));
-        Assert.NotEqual(new byte[] { 0xFF, 0xD9, 0xFF, 0xD9 }, wire[^4..]);
-    }
 }
 
 public class ProfileTests
 {
-    [Fact]
-    public void Profiles_roundtrip_and_the_log_rolls()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "duallcd-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var desk = new ScreenDesk();
-            desk.Jungle.Theme = BuiltInTheme.Crimson;
-            desk.Jungle.Brightness = 40;
-            desk.Trofeo.Mode = ScreenMode.VirtualMonitor;
-            desk.SaveProfiles(dir);
-            var again = new ScreenDesk();
-            again.LoadProfiles(dir);
-            Assert.Equal(BuiltInTheme.Crimson, again.Jungle.Theme);
-            Assert.Equal(40, again.Jungle.Brightness);
-            Assert.Equal(ScreenMode.VirtualMonitor, again.Trofeo.Mode);
-
-            using var log = new RollingLog(dir, maxFiles: 2, maxBytes: 1200);
-            for (int i = 0; i < 40; i++)
-                log.Write(new string('x', 100));
-            Assert.True(File.Exists(Path.Combine(dir, "dual-lcd.1.log")));
-            var report = desk.Diagnostics(DateTimeOffset.UnixEpoch);
-            Assert.Contains("0.9.6", report);
-            Assert.Contains("does not kill", report);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
 }

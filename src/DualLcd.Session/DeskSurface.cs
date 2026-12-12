@@ -5,28 +5,24 @@ using DualLcd.Core;
 namespace DualLcd.Session;
 
 /// <summary>
-/// The two screen cards and the single primary action on the main surface. <see cref="Refresh"/>
+/// The screen card and the single primary action on the main surface. <see cref="Refresh"/>
 /// recomputes them from the desk and raises PropertyChanged only for what changed, so the cards
 /// follow the screens live (connect, busy, failed, missing).
 /// </summary>
 public sealed class DeskSurface : INotifyPropertyChanged
 {
-    private ScreenCard _jungle = new(CardKind.Searching, "Looking for your screen…", "This takes a few seconds.", null);
     private ScreenCard _trofeo = new(CardKind.Searching, "Looking for your screen…", "This takes a few seconds.", null);
     private ScreenCard _selected = new(CardKind.Searching, "Looking for your screen…", "This takes a few seconds.", null);
-    private string _selectedSlot = "jungle";
+    private string _selectedSlot = "trofeo";
     private bool _showDemoLink;
     private bool _isDemo;
     private bool _demoSawScreens;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public ScreenCard JungleCard => _jungle;
     public ScreenCard TrofeoCard => _trofeo;
     public ScreenCard SelectedCard => _selected;
     public string SelectedSlot => _selectedSlot;
-    public string JungleCardTitle => _jungle.Title;
-    public string JungleCardBody => _jungle.Body;
     public string TrofeoCardTitle => _trofeo.Title;
     public string TrofeoCardBody => _trofeo.Body;
     public CardKind SelectedKind => _selected.Kind;
@@ -51,7 +47,6 @@ public sealed class DeskSurface : INotifyPropertyChanged
         channel.Link.Phase,
         channel.Link.Hold,
         channel.NeedsDriver && TrofeoDriverGate.Eligible(channel.Family, channel.EffectiveUsb),
-        channel.Family == ScreenFamily.JungleLeopard ? desk.HasJungleCandidate : desk.HasTrofeoCandidate,
         channel.Link.ParkedCycles,
         Math.Max(0, (int)Math.Ceiling((channel.Link.NextAttempt - now).TotalSeconds)),
         now - desk.StartedAt,
@@ -62,19 +57,8 @@ public sealed class DeskSurface : INotifyPropertyChanged
 
     public void Refresh(ScreenDesk desk, ScreenChannel selected, DateTimeOffset now)
     {
-        var jungle = Present(desk, desk.Jungle, now);
         var trofeo = Present(desk, desk.Trofeo, now);
-        var picked = ReferenceEquals(selected, desk.Trofeo) ? trofeo : jungle;
-        if (jungle != _jungle)
-        {
-            var old = _jungle;
-            _jungle = jungle;
-            Raise(nameof(JungleCard));
-            if (old.Title != jungle.Title)
-                Raise(nameof(JungleCardTitle));
-            if (old.Body != jungle.Body)
-                Raise(nameof(JungleCardBody));
-        }
+        var picked = trofeo;
         if (trofeo != _trofeo)
         {
             var old = _trofeo;
@@ -103,7 +87,7 @@ public sealed class DeskSurface : INotifyPropertyChanged
                 Raise(nameof(HasPrimary));
             }
         }
-        bool demoLink = !desk.IsDemo && desk.Jungle.Link.Phase != PanelPhase.Streaming && desk.Trofeo.Link.Phase != PanelPhase.Streaming;
+        bool demoLink = !desk.IsDemo && desk.Trofeo.Link.Phase != PanelPhase.Streaming;
         Set(ref _showDemoLink, demoLink, nameof(ShowDemoLink));
         Set(ref _isDemo, desk.IsDemo, nameof(IsDemo));
         Set(ref _demoSawScreens, desk.IsDemo && desk.DemoSawScreens, nameof(DemoSawScreens));

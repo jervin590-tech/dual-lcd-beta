@@ -47,7 +47,7 @@ public sealed class PerChannelCapture
 
     public void Sync()
     {
-        var wanted = new[] { _desk.Jungle, _desk.Trofeo }
+        var wanted = new[] { _desk.Trofeo }
             .Where(c => !_desk.Simulation && !c.Hidden && c.Mode == ScreenMode.VirtualMonitor)
             .ToDictionary(c => c.Slot);
         List<Worker> stop;

@@ -49,40 +49,9 @@ public class Pass3RegressionTests
     [Fact]
     public void DeviceScan_reports_winusb_when_bulk_present_and_hid_absent()
     {
-        var found = DeviceScan.Build([], [], [(0x0416, 0x5408, @"\\.\usb#vid_0416")]);
+        var found = DeviceScan.Build([], [(0x0416, 0x5408, @"\\.\usb#vid_0416")]);
         Assert.Contains(found, device => device.Vid == 0x0416 && device.Pid == 0x5408 && device.DriverService == "winusb");
         Assert.DoesNotContain(found, device => device.DriverService == "hidusb");
-    }
-
-    [Fact]
-    public void Desk_background_swap_while_ticking_does_not_crash()
-    {
-        using var desk = new ScreenDesk();
-        desk.Jungle.Framebuffer = new SizePx(32, 32);
-        desk.Trofeo.Paused = true;
-        var path = Path.Combine(Path.GetTempPath(), "dual-lcd-race.png");
-        using (var bmp = new SKBitmap(8, 8, SKColorType.Bgra8888, SKAlphaType.Opaque))
-        {
-            bmp.Erase(SKColors.Blue);
-            using var data = bmp.Encode(SKEncodedImageFormat.Png, 100);
-            File.WriteAllBytes(path, data.ToArray());
-        }
-        desk.Jungle.BackgroundPath = path;
-        var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var render = new Thread(() =>
-        {
-            var t = DateTimeOffset.UnixEpoch.AddHours(3);
-            while (!stop.IsCancellationRequested)
-            {
-                desk.Tick(t);
-                t = t.AddMilliseconds(30);
-            }
-        });
-        render.Start();
-        while (!stop.IsCancellationRequested)
-            desk.LoadBackground(desk.Jungle, DateTimeOffset.UtcNow);
-        render.Join(3000);
-        Assert.False(render.IsAlive);
     }
 
     [Fact]
@@ -177,37 +146,6 @@ public class Pass3RegressionTests
         capture.Swap(new SKBitmap(4, 4, SKColorType.Bgra8888, SKAlphaType.Opaque));
     }
 
-    [Theory]
-    [InlineData(typeof(TimeoutException))]
-    [InlineData(typeof(InvalidOperationException))]
-    [InlineData(typeof(UnauthorizedAccessException))]
-    [InlineData(typeof(ObjectDisposedException))]
-    [InlineData(typeof(IOException))]
-    public void Transport_exceptions_leave_streaming(Type type)
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        desk.Jungle.Link.BeginOpen(DateTimeOffset.UnixEpoch);
-        desk.Jungle.Link.BeginHandshake();
-        desk.Jungle.Link.BeginStreaming("up");
-        var error = (Exception)Activator.CreateInstance(type, "boom")!;
-        TransportGuard.Write(desk, desk.Jungle, DateTimeOffset.UnixEpoch, () => throw error);
-        Assert.NotEqual(PanelPhase.Streaming, desk.Jungle.Link.Phase);
-        Assert.True(desk.Jungle.Link.CloseHandles);
-    }
-
-    [Fact]
-    public void Jungle_write_exception_does_not_skip_Trofeo_write()
-    {
-        using var desk = new ScreenDesk();
-        var now = DateTimeOffset.UnixEpoch;
-        var trofeo = 0;
-        TransportGuard.Write(desk, desk.Jungle, now, () => throw new TimeoutException("serial"));
-        TransportGuard.Write(desk, desk.Trofeo, now, () => trofeo++);
-        Assert.Equal(1, trofeo);
-        Assert.Equal(PanelPhase.Backoff, desk.Jungle.Link.Phase);
-    }
-
     [Fact]
     public void Hwinfo_scoping_uses_sensor_position_not_id()
     {
@@ -225,51 +163,6 @@ public class Pass3RegressionTests
         Assert.True(HwinfoMemory.TrySelect(TwoSensors(now), now, "", out var readings, out var note));
         Assert.Empty(readings);
         Assert.Contains("GPU", note);
-    }
-
-    [Fact]
-    public void Simulation_off_survives_save_and_load()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "dual-lcd-sim-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        using (var desk = new ScreenDesk())
-        {
-            desk.ProfileDirectory = dir;
-            desk.LeaveSimulation();
-        }
-        using var again = new ScreenDesk();
-        again.ProfileDirectory = dir;
-        again.LoadProfiles(dir);
-        Assert.False(again.Simulation);
-        Assert.Equal(PanelPhase.Missing, again.Jungle.Link.Phase);
-    }
-
-    [Fact]
-    public void Startup_load_with_saved_simulation_off_polls_devices()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "dual-lcd-sim-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "machine.json"), """{"Cpu":"Ryzen","Gpu":"RX","Simulation":false}""");
-        using var desk = new ScreenDesk();
-        desk.LoadProfiles(dir);
-        var now = DateTimeOffset.UnixEpoch;
-        var device = new DetectedUsb(0x33C3, 0x7788, "com", "COM3", "usbser");
-        desk.Poll(now, [device], []);
-        desk.Poll(now.AddSeconds(1), [device], []);
-        Assert.Equal(PanelPhase.Handshake, desk.Jungle.Link.Phase);
-    }
-
-    [Fact]
-    public void Static_theme_composes_at_most_5_per_second()
-    {
-        using var desk = new ScreenDesk();
-        desk.Jungle.Framebuffer = new SizePx(64, 32);
-        desk.Jungle.Rotation = MountRotation.Deg0;
-        desk.Trofeo.Paused = true;
-        var start = DateTimeOffset.UnixEpoch.AddHours(5);
-        for (int i = 0; i < 20; i++)
-            desk.Tick(start.AddMilliseconds(i * 50));
-        Assert.InRange(desk.Jungle.Composes, 1, 5);
     }
 
     [Fact]

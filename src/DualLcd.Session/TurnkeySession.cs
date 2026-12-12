@@ -155,7 +155,7 @@ public class TurnkeyFixServices : IFixServices
     public IReadOnlyList<IReadOnlyList<string>> HelperCalls => _calls;
     private readonly List<IReadOnlyList<string>> _calls = [];
 
-    private ScreenChannel Channel(string slot) => slot == _desk.Trofeo.Slot ? _desk.Trofeo : _desk.Jungle;
+    private ScreenChannel Channel(string slot) => _desk.Trofeo;
 
     private void Report(string slot, string text) => Progress?.Invoke(slot, text);
 
@@ -171,7 +171,7 @@ public class TurnkeyFixServices : IFixServices
         return result;
     }
 
-    public static string FamilyFlag(ScreenFamily family) => family == ScreenFamily.JungleLeopard ? "jungle" : "trofeo";
+    public static string FamilyFlag(ScreenFamily family) => "trofeo";
 
     public async Task<FixOutcome> CloseVendorAndReconnectAsync(string slot, CloseOptions options, CancellationToken cancel)
     {
@@ -270,7 +270,7 @@ public class TurnkeyFixServices : IFixServices
     {
         var channel = Channel(slot);
         LastNeedsRestart = false;
-        var wanted = new[] { _desk.Jungle, _desk.Trofeo }
+        var wanted = new[] { _desk.Trofeo }
             .Where(c => !c.Hidden && (c.Mode == ScreenMode.VirtualMonitor || ReferenceEquals(c, channel)))
             .ToArray();
         int count = wanted.Length;
@@ -404,7 +404,7 @@ public sealed class FixCardMachine
 public sealed class FixCardState : INotifyPropertyChanged
 {
     private bool _visible;
-    private string _slot = "jungle";
+    private string _slot = "trofeo";
     private bool _disableAutostart;
     private bool _busy;
 
@@ -612,17 +612,12 @@ public static class SupportBundle
     {
         var raw = new System.Text.StringBuilder(desk.Diagnostics(now));
         raw.AppendLine("Screens:");
-        foreach (var channel in new[] { desk.Jungle, desk.Trofeo })
+        foreach (var channel in new[] { desk.Trofeo })
         {
             raw.AppendLine($"  {channel.Slot}: {channel.Model.Id} {channel.EffectiveUsb.Text} phase={channel.Link.Phase} hold={channel.Link.Hold} mode={channel.Mode} needsSetup={channel.NeedsDriver} hidden={channel.Hidden}");
             if (!string.IsNullOrWhiteSpace(channel.InstanceHash))
                 raw.AppendLine($"    instance={channel.InstanceHash}");
-            if (!string.IsNullOrWhiteSpace(channel.SerialProfile))
-                raw.AppendLine($"    line={channel.SerialProfile}");
         }
-        raw.AppendLine("Possible screens:");
-        foreach (var candidate in desk.Candidates)
-            raw.AppendLine($"  {candidate.Vid:X4}:{candidate.Pid:X4} {candidate.Path} {candidate.DriverService}");
         return SupportSanitizer.Clean(raw.ToString(), userName, machineName, userProfile);
     }
 }
@@ -640,11 +635,4 @@ public sealed class NoVirtualDisplayHost : IVirtualDisplayHost
     public bool DriverResponds() => false;
     public Task<int> WaitForVirtualOutputsAsync(int count, TimeSpan timeout, CancellationToken cancel) => Task.FromResult(0);
     public bool Arrange(IReadOnlyList<SizePx> sizes) => false;
-}
-
-/// <summary>Off Windows nothing is listed, so Find My Screen shows the cable checks.</summary>
-public sealed class NoScreenInventory : IScreenInventory
-{
-    public IReadOnlyList<FinderDevice> Enumerate() => [];
-    public IProbePort OpenProbe(string port, SerialStep step) => throw new PlatformNotSupportedException("Screen testing runs on Windows.");
 }

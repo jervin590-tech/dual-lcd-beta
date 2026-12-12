@@ -17,7 +17,6 @@ public enum CardKind
     Demo,
     Searching,
     NotFound,
-    CandidateFound,
     Connecting,
     Reconnecting,
     CouldNotConnect,
@@ -43,7 +42,6 @@ public sealed record DeskFacts(
     PanelPhase Phase,
     HeldReason Hold,
     bool NeedsDriver,
-    bool HasCandidate,
     int ParkedCycles,
     int CountdownSeconds,
     TimeSpan SinceStart,
@@ -57,8 +55,6 @@ public static class VendorNames
     {
         if (string.IsNullOrWhiteSpace(process))
             return "Another app";
-        if (process.Contains("Jungle", StringComparison.OrdinalIgnoreCase) || process.Contains("SystemInfos", StringComparison.OrdinalIgnoreCase))
-            return "Jungle Leopard";
         if (process.Contains("TRCC", StringComparison.OrdinalIgnoreCase) || process.Contains("Trofeo", StringComparison.OrdinalIgnoreCase))
             return "Trofeo";
         if (process.Contains("SignalRGB", StringComparison.OrdinalIgnoreCase))
@@ -70,7 +66,7 @@ public static class VendorNames
 public static class FriendlyText
 {
     public static string Screen(ScreenFamily family) =>
-        family == ScreenFamily.JungleLeopard ? "cooler screen" : "Trofeo screen";
+        "Trofeo screen";
 
     public static string Warning(string? engine) =>
         string.IsNullOrWhiteSpace(engine) ? "Something got in the way. We'll keep trying." : "Something got in the way. We'll keep trying.";
@@ -91,7 +87,7 @@ public static class ScreenCardPresenter
             PanelPhase.Opening or PanelPhase.Handshake => new(CardKind.Connecting, "Connecting…", "", null),
             PanelPhase.Backoff => new(CardKind.Reconnecting, "Reconnecting…", $"Trying again in {facts.CountdownSeconds} s.", "Try Now"),
             PanelPhase.Failed when facts.ParkedCycles < 3 => new(CardKind.Reconnecting, "Reconnecting…", $"Trying again in {facts.CountdownSeconds} s.", "Try Now"),
-            PanelPhase.Failed => new(CardKind.CouldNotConnect, $"Couldn't connect to your {screen}", "We'll keep trying in the background.", "Find My Screen"),
+            PanelPhase.Failed => new(CardKind.CouldNotConnect, $"Couldn't connect to your {screen}", "We'll keep trying in the background.", "Try Now"),
             PanelPhase.HeldByOtherApp when facts.Hold == HeldReason.Vendor => new(CardKind.BusyOtherApp, $"Another app is using your {screen}", "Close it so Dual LCD can show your picture.", "Close & Connect"),
             PanelPhase.HeldByOtherApp => new(CardKind.BusyUnknown, $"Another app is using your {screen}", "", "Try Again"),
             PanelPhase.Unsupported => new(CardKind.Unsupported, "This screen isn't supported yet", "", "Copy Support Info"),
@@ -105,35 +101,9 @@ public static class ScreenCardPresenter
     {
         if (facts.NeedsDriver)
             return new(CardKind.NeedsDriver, $"Your {screen} needs a quick setup", "One click, then Windows asks for permission.", "Set Up Screen");
-        if (facts.HasCandidate)
-            return new(CardKind.CandidateFound, $"We found a screen that might be your {screen}", "", "Test & Connect");
         if (facts.SinceStart < TimeSpan.FromSeconds(8) || facts.ScanCount < 3)
             return new(CardKind.Searching, "Looking for your screen…", "This takes a few seconds.", null);
-        return new(CardKind.NotFound, $"We can't see your {screen}", "Check that its USB cable is plugged in.", "Find My Screen");
-    }
-}
-
-public sealed record ScreenCandidate(int Vid, int Pid, string? Port, string? Service, string Friendly, string Diagnosis, bool Supported);
-
-public static class ScreenFinder
-{
-    public static ScreenCandidate Classify(int vid, int pid, string? port, string? service, int problem)
-    {
-        bool known = vid is 0x33C3 or 0x0416;
-        bool blocked = pid == 0xF101 || vid is 0x1A86 or 0xA108;
-        string friendly = (vid, pid) switch
-        {
-            (0x33C3, _) when pid != 0xF101 => "Cooler screen",
-            (0x0416, 0x5302) => "Trofeo screen",
-            (0x0416, 0x5408 or 0x5409) => "Trofeo screen",
-            _ => "USB device",
-        };
-        string diagnosis = blocked
-            ? "Not a screen Dual LCD supports"
-            : problem == 28 ? "Needs a screen setup"
-            : known ? "Ready to test"
-            : "Shown only under other devices";
-        return new(vid, pid, port, service, friendly, diagnosis, known && !blocked);
+        return new(CardKind.NotFound, $"We can't see your {screen}", "Check that its USB cable is plugged in.", "Try Again");
     }
 }
 
@@ -327,12 +297,12 @@ public static class HelperProtocol
                 return false;
             }
         }
-        if (parsed is HelperVerb.CloseVendor or HelperVerb.DisableVendorAutostart && family is not ("jungle" or "trofeo"))
+        if (parsed is HelperVerb.CloseVendor or HelperVerb.DisableVendorAutostart && family is not "trofeo")
         {
             error = "Close needs a known screen family.";
             return false;
         }
-        if (parsed == HelperVerb.RestoreVendorAutostart && family is not (null or "jungle" or "trofeo"))
+        if (parsed == HelperVerb.RestoreVendorAutostart && family is not (null or "trofeo"))
         {
             error = "Unknown screen family.";
             return false;
@@ -342,7 +312,7 @@ public static class HelperProtocol
             error = "Display count must be 1 to 4.";
             return false;
         }
-        if (include != null && !VendorLock.JungleProcesses.Concat(VendorLock.TrofeoProcesses).Concat(VendorLock.SharedProcesses).Contains(include, StringComparer.OrdinalIgnoreCase))
+        if (include != null && !VendorLock.TrofeoProcesses.Concat(VendorLock.SharedProcesses).Contains(include, StringComparer.OrdinalIgnoreCase))
         {
             error = "That app is not on the close list.";
             return false;

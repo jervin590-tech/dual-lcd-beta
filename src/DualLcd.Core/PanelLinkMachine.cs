@@ -28,7 +28,7 @@ public static class ReconnectSchedule
 
 /// <summary>
 /// One screen's connection. Time is injected. Suspend closes handles; resume
-/// waits two seconds and then requires a full re-init, because the PF 360
+/// waits two seconds and then requires a full re-init, because the panel
 /// will accept writes after sleep without drawing them.
 /// </summary>
 public sealed class PanelLinkMachine

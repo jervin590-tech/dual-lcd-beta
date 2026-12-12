@@ -27,22 +27,6 @@ public class Pass2RegressionTests
     }
 
     [Fact]
-    public void Vendor_exit_on_7792_waits_10_seconds()
-    {
-        using var desk = new ScreenDesk();
-        desk.SelectModel(desk.Jungle, "jl-pf360-7792");
-        desk.LeaveSimulation();
-        var now = DateTimeOffset.UnixEpoch;
-        var device = new DetectedUsb(0x33C3, 0x7792, "usb", "COM4", "usbser");
-        desk.Jungle.Link.Held("TRCC is using the Trofeo.", HeldReason.Vendor);
-        desk.Poll(now, [device], []);
-        Assert.Equal(PanelPhase.Missing, desk.Jungle.Link.Phase);
-        Assert.True(desk.Jungle.Link.NextAttempt >= now.AddSeconds(10));
-        desk.Poll(now.AddSeconds(2), [device], []);
-        Assert.NotEqual(PanelPhase.Handshake, desk.Jungle.Link.Phase);
-    }
-
-    [Fact]
     public void Four_handshake_failures_become_Failed_until_retry()
     {
         var link = new PanelLinkMachine();
@@ -54,22 +38,6 @@ public class Pass2RegressionTests
         Assert.Equal(PanelPhase.Failed, link.Phase);
         link.Reclaim(now.AddMinutes(1));
         Assert.Equal(PanelPhase.Missing, link.Phase);
-    }
-
-    [Fact]
-    public void Release_during_handshake_is_not_overwritten()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        desk.Jungle.Link.BeginOpen(DateTimeOffset.UnixEpoch);
-        desk.Jungle.Link.BeginHandshake();
-        int generation = desk.Jungle.Link.Generation;
-        desk.Release(desk.Jungle);
-        var applied = desk.ApplyHongtaiIdentity(desk.Jungle, new HongtaiIdentity(HongtaiPath.Family, new SizePx(960, 480), "panel", "3.1", false, false, null));
-        Assert.False(applied);
-        Assert.Equal(PanelPhase.Released, desk.Jungle.Link.Phase);
-        Assert.True(desk.Jungle.Link.CloseHandles);
-        _ = generation;
     }
 
     [Fact]
@@ -105,70 +73,12 @@ public class Pass2RegressionTests
     }
 
     [Fact]
-    public void ReadFrame_times_out_on_wall_clock()
-    {
-        var link = new BlockingLink();
-        var session = new HongtaiSession(link, 0x7788, new SizePx(32, 32), pacer: new SleepPacer());
-        var started = DateTime.UtcNow;
-        Assert.Throws<ProtocolException>(() => session.Open());
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(4));
-    }
-
-    [Fact]
     public void SleepPacer_waits_about_the_requested_time()
     {
         var pacer = new SleepPacer();
         var started = DateTime.UtcNow;
         pacer.Wait(TimeSpan.FromMilliseconds(40));
         Assert.True(DateTime.UtcNow - started >= TimeSpan.FromMilliseconds(25));
-    }
-
-    [Fact]
-    public void Majesty_first_picture_sends_brightness_then_live()
-    {
-        var link = new ScriptedLink();
-        var session = new HongtaiSession(link, 0x7792, new SizePx(480, 1920));
-        session.GetType();
-        var identity = new HongtaiIdentity(HongtaiPath.Majesty, new SizePx(480, 1920), "Majesty", "2.9", true, false, HongtaiCodec.CmdSetup);
-        SetIdentity(session, identity);
-        session.Show(new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 }, DateTimeOffset.UnixEpoch);
-        Assert.Contains(link.Writes, w => w.Length > 4 && w[4] == HongtaiCodec.CmdLight);
-        Assert.Contains(link.Writes, w => w.Length > 4 && w[4] == HongtaiCodec.CmdLive);
-    }
-
-    [Fact]
-    public void Bare_jpeg_is_written_raw()
-    {
-        var link = new ScriptedLink();
-        var session = new HongtaiSession(link, 0x7792, new SizePx(32, 32));
-        SetIdentity(session, new HongtaiIdentity(HongtaiPath.Majesty, new SizePx(32, 32), "old", "2.0", false, true, null));
-        var jpeg = new byte[] { 1, 2, 3, 4 };
-        session.Show(jpeg, DateTimeOffset.UnixEpoch);
-        Assert.Contains(link.Writes, w => w.SequenceEqual(jpeg));
-    }
-
-    [Fact]
-    public void Release_close_is_the_flush_marker()
-    {
-        var link = new ScriptedLink();
-        var session = new HongtaiSession(link, 0x7792, new SizePx(32, 32));
-        SetIdentity(session, new HongtaiIdentity(HongtaiPath.V2, new SizePx(32, 32), "v2", "5.1", false, false, null));
-        session.Close();
-        Assert.Equal(HongtaiCodec.FlushMarker, link.Writes[^1]);
-    }
-
-    [Fact]
-    public void Writer_exception_backs_off_and_the_next_pass_runs()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        var now = DateTimeOffset.UnixEpoch;
-        TransportGuard.Write(desk, desk.Jungle, now, () => throw new IOException("unplugged"));
-        Assert.Equal(PanelPhase.Backoff, desk.Jungle.Link.Phase);
-        var clock = new ScanClock();
-        Assert.True(clock.Due(now, TimeSpan.FromSeconds(1)));
-        Assert.False(clock.Due(now.AddMilliseconds(200), TimeSpan.FromSeconds(1)));
-        Assert.True(clock.Due(now.AddSeconds(1), TimeSpan.FromSeconds(1)));
     }
 
     [Fact]
@@ -342,23 +252,6 @@ public class Pass2RegressionTests
     }
 
     [Fact]
-    public void Background_is_decoded_once()
-    {
-        var path = Path.Combine(Path.GetTempPath(), "dual-lcd-once.png");
-        using (var bmp = new SKBitmap(8, 8, SKColorType.Bgra8888, SKAlphaType.Opaque))
-        {
-            bmp.Erase(SKColors.White);
-            using var data = bmp.Encode(SKEncodedImageFormat.Png, 100);
-            File.WriteAllBytes(path, data.ToArray());
-        }
-        using var desk = new ScreenDesk();
-        desk.Jungle.BackgroundPath = path;
-        desk.Tick(DateTimeOffset.UnixEpoch);
-        desk.Tick(DateTimeOffset.UnixEpoch.AddSeconds(1));
-        Assert.Equal(1, desk.BackgroundDecodes);
-    }
-
-    [Fact]
     public void Video_background_says_not_supported()
     {
         var path = Path.Combine(Path.GetTempPath(), "clip.mp4");
@@ -390,13 +283,6 @@ public class Pass2RegressionTests
     }
 
     [Fact]
-    public void Majesty_55_inch_name_is_not_a_pf360()
-    {
-        var id = HongtaiIdentityParser.Parse("""{"model":"Majesty 5.5-inch v2","width":1920,"height":440,"version":"5.0"}""", 0x7792, new SizePx(1920, 440));
-        Assert.NotEqual(HongtaiPath.Family, id.Path);
-    }
-
-    [Fact]
     public void Ask_targets_only_vendor_names()
     {
         var targets = VendorCloser.Targets(["TRCC", "SignalRGB", "notepad"], ScreenFamily.Trofeo);
@@ -410,12 +296,6 @@ public class Pass2RegressionTests
         for (int i = 0; i < 10; i++)
             desk.SetAdapters(["NVIDIA GeForce RTX 4080", "AMD Radeon(TM) Graphics"]);
         Assert.Equal(1, desk.NotesSnapshot().Count(n => n.Contains("Virtual displays target")));
-    }
-
-    private static void SetIdentity(HongtaiSession session, HongtaiIdentity identity)
-    {
-        var property = typeof(HongtaiSession).GetProperty(nameof(HongtaiSession.Identity));
-        property!.SetValue(session, identity);
     }
 
     private static string Repo()

@@ -5,24 +5,6 @@ namespace DualLcd.Protocols;
 /// <summary>Builds panel packets into a caller-owned buffer. Byte-identical to the allocating builders.</summary>
 public static class WireImage
 {
-    private static readonly byte[] Live = HongtaiCodec.Live();
-
-    public static int WriteHongtai(Span<byte> dest, ReadOnlySpan<byte> jpeg)
-    {
-        if (jpeg.Length > HongtaiCodec.MaxJpeg)
-            throw new ProtocolException($"JPEG is {jpeg.Length} bytes. The PF 360 accepts at most {HongtaiCodec.MaxJpeg}.");
-        Live.CopyTo(dest);
-        int offset = Live.Length;
-        BinaryPrimitives.WriteUInt32LittleEndian(dest[offset..], (uint)jpeg.Length);
-        jpeg.CopyTo(dest[(offset + 4)..]);
-        long sum = 0;
-        int end = offset + 4 + jpeg.Length;
-        for (int i = offset; i < end; i++)
-            sum += dest[i];
-        BinaryPrimitives.WriteUInt16LittleEndian(dest[end..], (ushort)sum);
-        return end + 2;
-    }
-
     public static int WriteHid(Span<byte> dest, int width, int height, ReadOnlySpan<byte> jpeg)
     {
         if (jpeg.Length > TrofeoHid.MaxJpeg)

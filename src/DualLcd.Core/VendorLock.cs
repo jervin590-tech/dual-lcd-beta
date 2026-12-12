@@ -23,13 +23,6 @@ public sealed record ConflictNotice(
 /// </summary>
 public static class VendorLock
 {
-    public static readonly string[] JungleProcesses =
-    [
-        "Jungle Leopard Display",
-        "SystemInfos",
-        "JungleLeopardDisplayManager",
-    ];
-
     public static readonly string[] TrofeoProcesses =
     [
         "TRCC",
@@ -55,15 +48,11 @@ public static class VendorLock
             return null;
 
         var who = hit ?? "another program";
-        var message = family == ScreenFamily.JungleLeopard
-            ? $"{who} is using the Jungle Leopard screen. Close it from its own tray, or press Release device if Dual LCD still holds the COM port. Dual LCD will not kill it without your OK."
-            : $"{who} is using the Trofeo. Close it from its own tray, or press Release device if Dual LCD still holds the USB device. Dual LCD will not kill it without your OK.";
+        var message = $"{who} is using the Trofeo. Close it from its own tray, or press Release device if Dual LCD still holds the USB device. Dual LCD will not kill it without your OK.";
 
         if (hit is null)
         {
-            message = family == ScreenFamily.JungleLeopard
-                ? "The PF 360 COM port is busy (access denied or sharing violation). Another program has the handle."
-                : "The Trofeo USB device is busy (access denied or device busy). Another program has the handle.";
+            message = "The Trofeo USB device is busy (access denied or device busy). Another program has the handle.";
         }
 
         return new VendorWarning(family, hit ?? "(access denied)", message);
@@ -83,9 +72,7 @@ public static class VendorLock
 
     public static string? Find(ScreenFamily family, IEnumerable<string> processNames, bool includeShared = false)
     {
-        var needles = family == ScreenFamily.JungleLeopard
-            ? JungleProcesses.AsEnumerable()
-            : TrofeoProcesses.AsEnumerable();
+        var needles = TrofeoProcesses.AsEnumerable();
         if (includeShared)
             needles = needles.Concat(SharedProcesses);
         foreach (var name in processNames)

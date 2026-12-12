@@ -6,98 +6,6 @@ namespace DualLcd.Tests;
 
 public class HongtaiTests
 {
-    [Fact]
-    public void Live_frame_sum_is_17_01()
-    {
-        Assert.Equal(new byte[] { 0x55, 0xAA, 0x07, 0x00, 0x11, 0x17, 0x01 }, HongtaiCodec.Live());
-    }
-
-    [Fact]
-    public void Info_and_brightness_match_the_worked_examples()
-    {
-        Assert.Equal(new byte[] { 0x55, 0xAA, 0x07, 0x00, 0x06, 0x0C, 0x01 }, HongtaiCodec.Info());
-        Assert.Equal(new byte[] { 0x55, 0xAA, 0x08, 0x00, 0x03, 0x64, 0x6E, 0x01 }, HongtaiCodec.Brightness(100));
-    }
-
-    [Theory]
-    [InlineData(0x01)]
-    [InlineData(0x0C)]
-    [InlineData(0x14)]
-    [InlineData(0x20)]
-    [InlineData(0x23)]
-    [InlineData(0x25)]
-    public void Brick_commands_are_refused(byte command)
-    {
-        Assert.Throws<ProtocolException>(() => HongtaiCodec.Frame(command, ReadOnlySpan<byte>.Empty));
-    }
-
-    [Fact]
-    public void Image_packet_has_no_extra_terminator()
-    {
-        var jpeg = Solid(16, 16, 200, 40, 40);
-        var packet = HongtaiCodec.ImagePacket(jpeg);
-        Assert.Equal(HongtaiCodec.Live(), packet[..7]);
-        uint size = BitConverter.ToUInt32(packet, 7);
-        Assert.Equal((uint)jpeg.Length, size);
-        Assert.Equal(jpeg, packet[11..(11 + jpeg.Length)]);
-        long checksum = 0;
-        for (int i = 7; i < packet.Length - 2; i++)
-            checksum += packet[i];
-        Assert.Equal((ushort)checksum, BitConverter.ToUInt16(packet, packet.Length - 2));
-        Assert.NotEqual(new byte[] { 0xFF, 0xD9, 0xFF, 0xD9 }, packet[^4..]);
-        Assert.True(packet.Length <= 7 + 4 + HongtaiCodec.MaxJpeg + 2);
-    }
-
-    [Fact]
-    public void GetInfo_sets_the_framebuffer_and_pf360_stays_on_the_family_path()
-    {
-        var link = new ScriptedLink
-        {
-            OnWrite = data => data.SequenceEqual(HongtaiCodec.Info())
-                ? HongtaiCodec.Frame(HongtaiCodec.CmdInfo, System.Text.Encoding.UTF8.GetBytes(
-                    """{"model":"TXW818-ST7701S-5.5inch-hor","width":960,"height":480,"version":"3.1"}"""))
-                : null,
-        };
-        var session = new HongtaiSession(link, 0x7788, new SizePx(960, 480));
-        var id = session.Open();
-        Assert.Equal(HongtaiPath.Family, id.Path);
-        Assert.Equal(new SizePx(960, 480), id.Native);
-        Assert.Equal("3.1", id.Version);
-        Assert.False(id.SendSetup15);
-    }
-
-    [Fact]
-    public void Majesty_firmware_rules()
-    {
-        var v2 = HongtaiIdentityParser.Parse(
-            """{"data":{"model":"AW_F101-NOR","width":1920,"height":462,"version":"5.3"}}""",
-            0x7792, new SizePx(960, 480));
-        Assert.Equal(HongtaiPath.V2, v2.Path);
-        Assert.Equal(HongtaiCodec.CmdV2Setup, v2.SetupCommand);
-        Assert.Equal(new SizePx(462, 1920), v2.Native);
-
-        var pf = HongtaiIdentityParser.Parse(
-            """{"model":"TXW818","width":1024,"height":600,"version":"3.6"}""",
-            0x7792, new SizePx(960, 480));
-        Assert.Equal(HongtaiPath.Family, pf.Path);
-
-        var old = HongtaiIdentityParser.Parse(
-            """{"model":"MAJESTY","width":462,"height":1920,"version":"2.7"}""",
-            0x7792, new SizePx(462, 1920));
-        Assert.Equal(HongtaiPath.Majesty, old.Path);
-        Assert.False(old.SendSetup15);
-        Assert.True(old.BareJpeg);
-    }
-
-    [Fact]
-    public void Writes_are_chunked_at_20480()
-    {
-        var data = new byte[30000];
-        var chunks = HongtaiCodec.ChunkWrites(data);
-        Assert.Equal(2, chunks.Count);
-        Assert.Equal(20480, chunks[0].Length);
-    }
-
     private static byte[] Solid(int w, int h, byte r, byte g, byte b)
     {
         var rgb = new byte[w * h * 3];
@@ -171,17 +79,6 @@ public class JpegTests
         Assert.Equal(15, decoded.Height);
     }
 
-    [Fact]
-    public void Target_size_stays_under_the_pf360_cap()
-    {
-        int w = 96, h = 64;
-        var rgb = new byte[w * h * 3];
-        var random = new Random(1);
-        random.NextBytes(rgb);
-        var jpeg = Jpeg420Encoder.EncodeWithin(rgb, w, h, HongtaiCodec.MaxJpeg, 8_000);
-        Assert.True(jpeg.Length <= HongtaiCodec.MaxJpeg);
-        Assert.True(Jpeg420Encoder.Inspect(jpeg).Sampling420);
-    }
 }
 
 public class TrofeoTests

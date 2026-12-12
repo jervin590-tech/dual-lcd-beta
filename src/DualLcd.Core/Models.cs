@@ -15,13 +15,11 @@ public readonly record struct UsbId(int Vid, int Pid)
 
 public enum ScreenFamily
 {
-    JungleLeopard,
     Trofeo,
 }
 
 public enum TransportKind
 {
-    UsbSerial,
     Hid,
     LyBulk,
     Ly1Bulk,

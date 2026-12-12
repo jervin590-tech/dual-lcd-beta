@@ -9,7 +9,6 @@
       </Grid>
 
       <TextBlock Text="Status" FontWeight="SemiBold" FontSize="15"/>
-      <TextBlock Text="{Binding JungleStatus}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
       <TextBlock Text="{Binding TrofeoStatus}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
       <TextBlock Text="{Binding FpsText}" Foreground="#9AA4B5"/>
       <TextBlock Text="{Binding ResolutionText}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
@@ -20,7 +19,6 @@
         <Button Content="Retry connection" Click="OnRetry" Margin="0,0,8,8"/>
         <Button Content="Release device to other app" Click="OnRelease" Margin="0,0,8,8"/>
         <Button Content="Ignore the other app" Click="OnIgnore" Margin="0,0,8,8"/>
-        <Button Content="Find My Screen" Click="OnFind" Margin="0,0,8,8"/>
       </WrapPanel>
       <TextBlock Text="Trofeo model" Foreground="#9AA4B5"/>
       <ComboBox SelectedIndex="{Binding TrofeoModelIndex}" MinWidth="240">

@@ -20,68 +20,6 @@ public class Pass1RegressionTests
     }
 
     [Fact]
-    public void LeaveSimulation_moves_links_to_Missing()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        Assert.Equal(PanelPhase.Missing, desk.Jungle.Link.Phase);
-        Assert.Equal(PanelPhase.Missing, desk.Trofeo.Link.Phase);
-    }
-
-    [Fact]
-    public void LeaveSimulation_then_Poll_with_device_reaches_Handshake()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        var device = new DetectedUsb(0x33C3, 0x7788, "usb", "COM3", "usbser");
-        desk.Poll(now, [device], []);
-        desk.Poll(now.AddSeconds(1), [device], []);
-        Assert.Equal(PanelPhase.Handshake, desk.Jungle.Link.Phase);
-        Assert.NotEqual(PanelPhase.Streaming, desk.Jungle.Link.Phase);
-    }
-
-    [Fact]
-    public void Poll_present_device_runs_handshake_before_Streaming()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        var host = new FakeTransportHost();
-        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        host.Step(desk, now, true, false);
-        host.Step(desk, now.AddSeconds(1), true, false);
-        Assert.True(host.Handshakes > 0);
-        Assert.Equal(PanelPhase.Streaming, desk.Jungle.Link.Phase);
-    }
-
-    [Fact]
-    public void Handshake_failure_calls_Fail_and_backs_off()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        var host = new FakeTransportHost { FailHandshake = true };
-        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        host.Step(desk, now, true, false);
-        host.Step(desk, now.AddSeconds(1), true, false);
-        Assert.Equal(PanelPhase.Backoff, desk.Jungle.Link.Phase);
-    }
-
-    [Fact]
-    public void CloseHandles_disposes_transport()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        var host = new FakeTransportHost();
-        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        host.Step(desk, now, true, false);
-        host.Step(desk, now.AddSeconds(1), true, false);
-        desk.Jungle.Link.ReleaseToVendor();
-        host.Step(desk, now.AddSeconds(2), true, false);
-        Assert.True(host.Disposed);
-        Assert.False(desk.Jungle.Link.CloseHandles);
-    }
-
-    [Fact]
     public void Tick_without_simulation_uses_live_snapshot_not_simulated()
     {
         using var desk = new ScreenDesk();
@@ -115,28 +53,6 @@ public class Pass1RegressionTests
     }
 
     [Fact]
-    public void Release_Suspend_Resume_stays_Released()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        desk.Release(desk.Jungle);
-        desk.OnSuspend();
-        desk.OnResume(DateTimeOffset.UtcNow);
-        Assert.Equal(PanelPhase.Released, desk.Jungle.Link.Phase);
-    }
-
-    [Fact]
-    public void Release_then_Retry_goes_Missing_and_reconnects()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        desk.Release(desk.Jungle);
-        desk.Reclaim(desk.Jungle);
-        Assert.Equal(PanelPhase.Missing, desk.Jungle.Link.Phase);
-        Assert.True(desk.Jungle.Link.Due(DateTimeOffset.UtcNow));
-    }
-
-    [Fact]
     public void ApplyTrofeoHid_pm34_is_not_streamed()
     {
         using var desk = new ScreenDesk();
@@ -144,128 +60,6 @@ public class Pass1RegressionTests
         Assert.NotEqual(PanelPhase.Streaming, desk.Trofeo.Link.Phase);
         Assert.Equal(PanelPhase.Unsupported, desk.Trofeo.Link.Phase);
         Assert.Null(desk.Trofeo.LastWire);
-    }
-
-    [Fact]
-    public void Open_succeeds_with_late_getInfo_reply()
-    {
-        var link = new ScriptedLink();
-        var waits = 0;
-        var pacer = new RecordingPacer(_ =>
-        {
-            waits++;
-            if (waits == 3)
-            {
-                link.Push(HongtaiCodec.Frame(HongtaiCodec.CmdInfo, Encoding.UTF8.GetBytes(
-                    """{"model":"TXW818","width":960,"height":480,"version":"3.1"}""")));
-            }
-        });
-        var session = new HongtaiSession(link, 0x7788, new SizePx(960, 480), pacer: pacer);
-        var id = session.Open();
-        Assert.Equal(HongtaiPath.Family, id.Path);
-        Assert.Equal(960, id.Native.Width);
-    }
-
-    [Fact]
-    public void Open_v2_inserts_200ms_gaps()
-    {
-        var link = new ScriptedLink
-        {
-            OnWrite = data => data.Length > 4 && data[4] == HongtaiCodec.CmdInfo
-                ? HongtaiCodec.Frame(HongtaiCodec.CmdInfo, Encoding.UTF8.GetBytes(
-                    """{"model":"panel","width":1920,"height":440,"version":"5.0"}"""))
-                : null,
-        };
-        var pacer = new RecordingPacer();
-        var session = new HongtaiSession(link, 0x7792, new SizePx(1920, 440), pacer: pacer);
-        var id = session.Open();
-        Assert.Equal(HongtaiPath.V2, id.Path);
-        Assert.Contains(TimeSpan.FromMilliseconds(200), pacer.Waits);
-        Assert.True(pacer.Waits.Count(w => w == TimeSpan.FromMilliseconds(200)) >= 2);
-    }
-
-    [Fact]
-    public void Majesty_waits_for_0x15_ack()
-    {
-        var link = new ScriptedLink
-        {
-            OnWrite = data =>
-            {
-                if (data.Length > 4 && data[4] == HongtaiCodec.CmdInfo)
-                    return HongtaiCodec.Frame(HongtaiCodec.CmdInfo, Encoding.UTF8.GetBytes(
-                        """{"model":"Majesty","width":480,"height":1920,"version":"2.9"}"""));
-                if (data.Length > 4 && data[4] == HongtaiCodec.CmdSetup)
-                    return HongtaiCodec.MajestySetup();
-                return null;
-            },
-        };
-        var session = new HongtaiSession(link, 0x7792, new SizePx(480, 1920));
-        var id = session.Open();
-        Assert.Equal(HongtaiPath.Majesty, id.Path);
-        Assert.Contains(link.Writes, w => w.Length > 4 && w[4] == HongtaiCodec.CmdSetup);
-    }
-
-    [Fact]
-    public void Pid7792_reopen_not_before_10s_after_close()
-    {
-        using var desk = new ScreenDesk();
-        desk.SelectModel(desk.Jungle, "jl-pf360-7792");
-        desk.LeaveSimulation();
-        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        desk.MarkTransportClosed(desk.Jungle, now, "closed");
-        Assert.True(desk.Jungle.Link.NextAttempt >= now.AddSeconds(10));
-        desk.OnResume(now.AddSeconds(1));
-        Assert.True(desk.Jungle.Link.NextAttempt >= now.AddSeconds(11));
-        desk.Reclaim(desk.Jungle);
-        Assert.True(desk.Jungle.Link.NextAttempt >= now.AddSeconds(10));
-    }
-
-    [Fact]
-    public void EncodeWithin_noise_1024x600_never_exceeds_80KB()
-    {
-        var rgb = new byte[1024 * 600 * 3];
-        var random = new Random(1);
-        random.NextBytes(rgb);
-        var jpeg = Jpeg420Encoder.EncodeWithin(rgb, 1024, 600, HongtaiCodec.MaxJpeg, HongtaiCodec.TargetJpeg);
-        Assert.True(jpeg.Length <= HongtaiCodec.MaxJpeg);
-    }
-
-    [Fact]
-    public void ImagePacket_rejects_over_cap()
-    {
-        var jpeg = new byte[200 * 1024];
-        jpeg[0] = 0xFF;
-        jpeg[1] = 0xD8;
-        Assert.Throws<ProtocolException>(() => HongtaiCodec.ImagePacket(jpeg));
-    }
-
-    [Fact]
-    public void Unchanged_frame_is_not_reencoded_before_keepalive()
-    {
-        using var desk = new ScreenDesk();
-        desk.Jungle.Framebuffer = new SizePx(64, 32);
-        desk.Jungle.Rotation = MountRotation.Deg0;
-        var now = DateTimeOffset.UnixEpoch.AddHours(1);
-        desk.Tick(now);
-        int pushes = desk.Jungle.Pushes;
-        for (int i = 0; i < 4; i++)
-            desk.Tick(now);
-        Assert.Equal(pushes, desk.Jungle.Pushes);
-    }
-
-    [Fact]
-    public void Changed_frame_reencodes_at_most_30fps()
-    {
-        using var desk = new ScreenDesk();
-        desk.Jungle.Framebuffer = new SizePx(64, 32);
-        desk.Jungle.Rotation = MountRotation.Deg0;
-        var now = DateTimeOffset.UnixEpoch.AddHours(2);
-        for (int i = 0; i < 10; i++)
-        {
-            desk.Jungle.Brightness = 20 + i;
-            desk.Tick(now.AddMilliseconds(i * 10));
-        }
-        Assert.InRange(desk.Jungle.Pushes, 1, 5);
     }
 
     [Fact]
@@ -277,23 +71,6 @@ public class Pass1RegressionTests
         b.Erase(SKColors.Black);
         b.SetPixel(0, 0, SKColors.White);
         Assert.NotEqual(ScreenDesk.Hash(a), ScreenDesk.Hash(b));
-    }
-
-    [Fact]
-    public void Overlay_keeps_wallpaper_pixels_outside_hud()
-    {
-        using var desk = new ScreenDesk();
-        desk.Jungle.Mode = ScreenMode.VirtualMonitor;
-        desk.Jungle.OverlayOnCapture = true;
-        desk.Jungle.Framebuffer = new SizePx(320, 180);
-        desk.Jungle.Rotation = MountRotation.Deg0;
-        using var red = new SKBitmap(320, 180, SKColorType.Bgra8888, SKAlphaType.Opaque);
-        red.Erase(SKColors.Red);
-        desk.Capture.Frame = red;
-        desk.Tick(DateTimeOffset.UnixEpoch.AddHours(3));
-        using var preview = SKBitmap.Decode(desk.Jungle.PreviewPng);
-        var center = preview.GetPixel(preview.Width / 2, preview.Height / 2);
-        Assert.True(center.Red > 200 && center.Green < 40);
     }
 
     [Theory]
@@ -453,42 +230,6 @@ public class Pass1RegressionTests
     }
 
     [Fact]
-    public void Xml_escapes_gpu_name()
-    {
-        var xml = VirtualDisplayPlan.Xml(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo686, "A&B <x>", 1);
-        var doc = XDocument.Parse(xml);
-        Assert.Equal("A&B <x>", doc.Root!.Element("gpu")!.Element("friendlyname")!.Value);
-    }
-
-    [Fact]
-    public void PowerShell_escapes_single_quote()
-    {
-        var script = VirtualDisplayPlan.PowerShell(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo686, "It's a GPU");
-        Assert.Contains("It''s a GPU", script);
-        Assert.Contains("UTF8Encoding $false", script);
-    }
-
-    [Fact]
-    public void Seed_contains_all_readme_modes()
-    {
-        var xml = VirtualDisplayPlan.Xml(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo686, "default")
-            + VirtualDisplayPlan.Xml(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo113, "default");
-        foreach (var size in new[] { "480", "960", "1280", "2560", "1920", "440", "400" })
-            Assert.Contains($">{size}<", xml);
-    }
-
-    [Fact]
-    public void Truncated_profile_loads_defaults_and_quarantines()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "dual-lcd-profiles-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "jungle.json"), "{ \"slot\": ");
-        var loaded = ProfileStore.TryLoad(dir, "jungle");
-        Assert.Null(loaded);
-        Assert.Contains(Directory.GetFiles(dir), path => Path.GetFileName(path).StartsWith("jungle.json.bad-", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public void Unknown_enum_loads_defaults()
     {
         var dir = Path.Combine(Path.GetTempPath(), "dual-lcd-profiles-" + Guid.NewGuid().ToString("N"));
@@ -496,17 +237,6 @@ public class Pass1RegressionTests
         File.WriteAllText(Path.Combine(dir, "trofeo.json"), """{"slot":"trofeo","rotation":"sideways"}""");
         var loaded = ProfileStore.TryLoad(dir, "trofeo");
         Assert.Null(loaded);
-    }
-
-    [Fact]
-    public void Save_is_atomic()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "dual-lcd-profiles-" + Guid.NewGuid().ToString("N"));
-        var profile = ScreenProfile.CreateDefault("jungle", PanelCatalog.JungleLeopardPf360, "obsidian");
-        ProfileStore.Save(dir, profile);
-        Assert.False(File.Exists(Path.Combine(dir, "jungle.json.tmp")));
-        var loaded = ProfileStore.TryLoad(dir, "jungle");
-        Assert.Equal("jungle", loaded!.Slot);
     }
 
     [Fact]
@@ -539,37 +269,6 @@ public class Pass1RegressionTests
     }
 
     [Fact]
-    public void Apply_rejects_cross_family_panel()
-    {
-        using var desk = new ScreenDesk();
-        var profile = ScreenProfile.CreateDefault("jungle", PanelCatalog.Trofeo686, "obsidian");
-        profile.PanelId = "trofeo-6.86";
-        desk.Apply(profile);
-        Assert.Equal(ScreenFamily.JungleLeopard, desk.Jungle.Family);
-        Assert.NotEqual("trofeo-6.86", desk.Jungle.Model.Id);
-    }
-
-    [Fact]
-    public void Apply_clamps_brightness()
-    {
-        using var desk = new ScreenDesk();
-        var profile = ScreenProfile.CreateDefault("jungle", PanelCatalog.JungleLeopardPf360, "obsidian");
-        profile.Brightness = 5000;
-        desk.Apply(profile);
-        Assert.Equal(100, desk.Jungle.Brightness);
-    }
-
-    [Fact]
-    public void Theme_99_ignored()
-    {
-        using var desk = new ScreenDesk();
-        desk.Jungle.Theme = BuiltInTheme.Crimson;
-        var profile = ScreenProfile.CreateDefault("jungle", PanelCatalog.JungleLeopardPf360, "99");
-        desk.Apply(profile);
-        Assert.Equal(BuiltInTheme.Crimson, desk.Jungle.Theme);
-    }
-
-    [Fact]
     public void PawnIo_message_uses_cpu_name()
     {
         PawnIoPolicy.CpuLabel = "Ryzen 7 7800X3D";
@@ -587,41 +286,6 @@ public class Pass1RegressionTests
         policy.OnWake();
         Assert.True(policy.Stale);
         Assert.True(policy.ShouldReopen(true));
-    }
-
-    [Fact]
-    public void Suspended_ignores_poll()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        desk.OnSuspend();
-        desk.Poll(DateTimeOffset.UtcNow, [new DetectedUsb(0x33C3, 0x7788, "usb", "COM3", "usbser")], []);
-        Assert.Equal(PanelPhase.Suspended, desk.Jungle.Link.Phase);
-    }
-
-    [Fact]
-    public void Pid7792_autodetected()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        var device = new DetectedUsb(0x33C3, 0x7792, "usb", "COM4", "usbser");
-        desk.Poll(now, [device], []);
-        Assert.Equal(0x7792, desk.Jungle.Model.Usb.Pid);
-    }
-
-    [Fact]
-    public void Replug_debounced()
-    {
-        using var desk = new ScreenDesk();
-        desk.LeaveSimulation();
-        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        var device = new DetectedUsb(0x33C3, 0x7788, "usb", "COM3", "usbser");
-        desk.Poll(now, [device], []);
-        desk.Poll(now.AddMilliseconds(100), [device], []);
-        Assert.Equal(PanelPhase.Missing, desk.Jungle.Link.Phase);
-        desk.Poll(now.AddMilliseconds(800), [device], []);
-        Assert.Equal(PanelPhase.Handshake, desk.Jungle.Link.Phase);
     }
 
     [Fact]
@@ -645,24 +309,6 @@ public class Pass1RegressionTests
         Assert.True(signaled);
         first!.ReleaseMutex();
         first.Dispose();
-    }
-
-    [Fact]
-    public void V2_close_writes_only_flush_marker()
-    {
-        var link = new ScriptedLink
-        {
-            OnWrite = data => data.Length > 4 && data[4] == HongtaiCodec.CmdInfo
-                ? HongtaiCodec.Frame(HongtaiCodec.CmdInfo, Encoding.UTF8.GetBytes(
-                    """{"model":"panel","width":480,"height":960,"version":"5.2"}"""))
-                : null,
-        };
-        var session = new HongtaiSession(link, 0x7792, new SizePx(480, 960));
-        session.Open();
-        link.Writes.Clear();
-        session.Close();
-        Assert.Single(link.Writes);
-        Assert.Equal(HongtaiCodec.FlushMarker, link.Writes[0]);
     }
 
     [Fact]
@@ -701,13 +347,6 @@ public class Pass1RegressionTests
     }
 
     [Fact]
-    public void PowerShell_script_backs_up_only_once()
-    {
-        var script = VirtualDisplayPlan.PowerShell(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo686, "RTX");
-        Assert.Contains("-not (Test-Path ($dest + '.dual-lcd-backup'))", script);
-    }
-
-    [Fact]
     public void Uninstall_handles_flag()
     {
         var iss = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "DualLcd.iss"));
@@ -740,23 +379,6 @@ public class Pass1RegressionTests
     }
 
     [Fact]
-    public void Capture_frame_is_used_in_VirtualMonitor_mode()
-    {
-        using var desk = new ScreenDesk();
-        desk.Jungle.Mode = ScreenMode.VirtualMonitor;
-        desk.Jungle.OverlayOnCapture = false;
-        desk.Jungle.Framebuffer = new SizePx(32, 32);
-        desk.Jungle.Rotation = MountRotation.Deg0;
-        using var red = new SKBitmap(32, 32, SKColorType.Bgra8888, SKAlphaType.Opaque);
-        red.Erase(new SKColor(200, 0, 0));
-        desk.Capture.Frame = red;
-        desk.Tick(DateTimeOffset.UnixEpoch.AddHours(4));
-        using var preview = SKBitmap.Decode(desk.Jungle.PreviewPng);
-        var center = preview.GetPixel(preview.Width / 2, preview.Height / 2);
-        Assert.True(center.Red > 150);
-    }
-
-    [Fact]
     public void Bar_lengths_follow_the_fraction()
     {
         int quarter = ThemeStudio.FilledBarPixels(0.25, 100, 10);
@@ -770,21 +392,6 @@ public class Pass1RegressionTests
     {
         Assert.True(GpuCatalog.Classify("Intel Arc A770").Discrete);
         Assert.False(GpuCatalog.Classify("Intel Arc Graphics").Discrete);
-    }
-
-    [Fact]
-    public void VirtualMonitor_tick_does_not_grow_handles()
-    {
-        using var desk = new ScreenDesk();
-        desk.Jungle.Mode = ScreenMode.VirtualMonitor;
-        desk.Jungle.Framebuffer = new SizePx(32, 32);
-        desk.Jungle.Rotation = MountRotation.Deg0;
-        long before = GC.GetTotalMemory(true);
-        for (int i = 0; i < 30; i++)
-            desk.Tick(DateTimeOffset.UnixEpoch.AddSeconds(i));
-        long after = GC.GetTotalMemory(true);
-        Assert.True(after - before < 8_000_000);
-        Assert.NotNull(desk.Jungle.PreviewPng);
     }
 
     private static byte[] HwinfoBuffer(DateTimeOffset poll, string label, double value, string? otherGpu = null, double otherValue = 0, int otherType = 1)

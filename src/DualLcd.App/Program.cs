@@ -93,16 +93,21 @@ internal static class Program
     private static int SelfTest()
     {
         using var desk = new ScreenDesk();
-        desk.Jungle.Framebuffer = new SizePx(64, 32);
-        desk.Jungle.Rotation = MountRotation.Deg0;
         desk.Trofeo.Framebuffer = new SizePx(64, 32);
+        desk.Trofeo.Rotation = MountRotation.Deg0;
         desk.Tick(DateTimeOffset.Parse("2026-12-11T15:00:00Z"));
-        var jungle = Jpeg420Encoder.Inspect(desk.Jungle.LastJpeg ?? []);
         var trofeo = Jpeg420Encoder.Inspect(desk.Trofeo.LastJpeg ?? []);
-        if (!jungle.Sampling420 || !trofeo.Sampling420)
+        if (!trofeo.Sampling420)
             return 1;
-        if (desk.Jungle.LastWire == null || !desk.Jungle.LastWire.AsSpan(0, 7).SequenceEqual(HongtaiCodec.Live()))
+        if (desk.Trofeo.LastWire is not { Length: > 4 } wire || wire[0] != 0xDA || wire[1] != 0xDB)
             return 2;
+        using var compositor = new PresetCompositor();
+        foreach (var preset in BuiltInPresets.All)
+        {
+            using var frame = compositor.Render(preset, PresetLayout.DesignCanvas, desk.Telemetry, DateTimeOffset.UtcNow);
+            if (frame.Width != 1920 || frame.Height != 440)
+                return 3;
+        }
         Console.WriteLine("selftest ok");
         return 0;
     }

@@ -66,14 +66,12 @@ public static class ProcessBudget
 public static class HostSignals
 {
     public static readonly EventWaitHandle Render = new(false, EventResetMode.AutoReset);
-    public static readonly EventWaitHandle Jungle = new(false, EventResetMode.AutoReset);
     public static readonly EventWaitHandle Trofeo = new(false, EventResetMode.AutoReset);
     public static readonly EventWaitHandle Devices = new(false, EventResetMode.ManualReset);
 
     public static void SignalFrame()
     {
         TrySet(Render);
-        TrySet(Jungle);
         TrySet(Trofeo);
     }
 
@@ -91,7 +89,7 @@ public enum PerfMode
 }
 
 /// <summary>
-/// Cadence for every background loop. Eco does not stretch the PF 360 keepalive.
+/// Cadence for every background loop. Eco does not stretch the panel keepalive.
 /// Trofeo Eco stays at 250 ms until a glass test sets <see cref="TrofeoEco500Verified"/>.
 /// </summary>
 public static class PerformancePlan

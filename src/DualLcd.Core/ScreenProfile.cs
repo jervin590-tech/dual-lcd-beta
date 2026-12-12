@@ -17,9 +17,9 @@ public sealed class ScreenProfile
     public int Trofeo113Height { get; set; } = 440;
     public bool ForceTrofeo686 { get; set; }
     public string? BackgroundPath { get; set; }
+    public string? LayoutPresetId { get; set; }
     public string? ThemeJson { get; set; }
     public string? UserUsb { get; set; }
-    public string? SerialProfile { get; set; }
     public string? InstanceHash { get; set; }
     public bool Hidden { get; set; }
 
@@ -28,7 +28,7 @@ public sealed class ScreenProfile
         Slot = slot,
         PanelId = panel.Id,
         ThemeId = themeId,
-        Brightness = panel.Family == ScreenFamily.JungleLeopard ? 80 : 100,
+        Brightness = 100,
     };
 }
 
@@ -41,7 +41,7 @@ public static class ProfileStore
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public static bool AllowedSlot(string slot) => slot is "jungle" or "trofeo";
+    public static bool AllowedSlot(string slot) => slot is "trofeo";
 
     public static void SaveDocument(string directory, string name, string json)
     {
@@ -81,7 +81,7 @@ public static class ProfileStore
     public static void Save(string directory, ScreenProfile profile)
     {
         if (!AllowedSlot(profile.Slot))
-            throw new InvalidOperationException("Profiles are stored only as jungle.json or trofeo.json.");
+            throw new InvalidOperationException("Profiles are stored only as trofeo.json.");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, profile.Slot + ".json");
         var tmp = path + ".tmp";

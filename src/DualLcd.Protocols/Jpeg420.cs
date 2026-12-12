@@ -4,7 +4,7 @@ public readonly record struct JpegMarkers(bool Baseline, bool Sampling420, int W
 
 /// <summary>
 /// Baseline SOF0 JPEG, 4:2:0 only. Skia is used when it already emits that;
-/// this encoder is the guarantee, because 4:4:4 smears on the PF 360.
+/// this encoder is the guarantee, because 4:4:4 smears on the panel.
 /// </summary>
 public static class Jpeg420Encoder
 {

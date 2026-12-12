@@ -370,7 +370,6 @@ public static class DiagnosticsReport
     public static string Build(
         DateTimeOffset now,
         bool simulation,
-        string junglePhase,
         string trofeoPhase,
         PawnIoStatus pawn,
         IEnumerable<string> processes,
@@ -381,15 +380,13 @@ public static class DiagnosticsReport
         sb.AppendLine(now.ToString("u"));
         sb.AppendLine($"Process: {AppIdentity.ProcessName}");
         sb.AppendLine($"Simulation: {simulation}");
-        sb.AppendLine($"Jungle Leopard: {junglePhase}");
         sb.AppendLine($"Trofeo: {trofeoPhase}");
         sb.AppendLine($"LibreHardwareMonitorLib pin: {AppIdentity.LhmPackageVersion} (PawnIO, not WinRing0)");
         sb.AppendLine($"PawnIO: {pawn.Message}");
         sb.AppendLine("Processes of interest:");
         foreach (var name in processes.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
         {
-            if (VendorLock.Find(ScreenFamily.JungleLeopard, [name]) != null
-                || VendorLock.Find(ScreenFamily.Trofeo, [name]) != null)
+            if (VendorLock.Find(ScreenFamily.Trofeo, [name]) != null)
                 sb.AppendLine("  " + name);
         }
         sb.AppendLine("Notes:");

@@ -1,5 +1,4 @@
 #if DUALLCD_WINDOWS
-using System.IO.Ports;
 using System.Management;
 using System.Runtime.InteropServices;
 using DualLcd.Core;
@@ -10,96 +9,6 @@ using HidSharp;
 using SkiaSharp;
 
 namespace DualLcd.Platform.Windows;
-
-/// <summary>Inbox usbser COM port. 2 Mbaud 8N1, DTR on, RTS off. No Zadig.</summary>
-public sealed class SerialByteLink : IByteLink, IDisposable
-{
-    private readonly SerialPort _port;
-
-    public SerialByteLink(string portName)
-        : this(portName, HongtaiCodec.Baud, HongtaiCodec.DtrEnable, HongtaiCodec.RtsEnable)
-    {
-    }
-
-    public SerialByteLink(string portName, int baud, bool dtr, bool rts)
-    {
-        _port = new SerialPort(portName, baud, Parity.None, HongtaiCodec.DataBits, StopBits.One)
-        {
-            Handshake = Handshake.None,
-            DtrEnable = dtr,
-            RtsEnable = rts,
-            ReadTimeout = 50,
-            WriteTimeout = HongtaiCodec.WriteTimeoutMs,
-        };
-        _port.Open();
-        _port.DiscardInBuffer();
-    }
-
-    public void Write(ReadOnlySpan<byte> data)
-    {
-        int chunk = HongtaiCodec.WriteChunk;
-        for (int i = 0; i < data.Length; i += chunk)
-        {
-            int n = Math.Min(chunk, data.Length - i);
-            _port.BaseStream.Write(data.Slice(i, n));
-        }
-    }
-
-    private readonly byte[] _read = new byte[512];
-
-    public int Read(Span<byte> buffer)
-    {
-        if (_port.BytesToRead <= 0)
-            return 0;
-        try
-        {
-            int want = Math.Min(buffer.Length, Math.Min(_read.Length, _port.BytesToRead));
-            int n = _port.Read(_read, 0, want);
-            if (n <= 0)
-                return 0;
-            _read.AsSpan(0, n).CopyTo(buffer);
-            return n;
-        }
-        catch (TimeoutException)
-        {
-            return 0;
-        }
-    }
-
-    public void DiscardInput() => _port.DiscardInBuffer();
-    public void Dispose() => _port.Dispose();
-
-    public static IReadOnlyList<(string Port, int Vid, int Pid)> ScanPortsWmi() => ScanPorts();
-
-    public static IReadOnlyList<(string Port, int Vid, int Pid)> ScanPorts()
-    {
-        var found = new List<(string, int, int)>();
-        using var searcher = new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE ClassGuid='{4d36e978-e325-11ce-bfc1-08002be10318}'");
-        foreach (ManagementObject item in searcher.Get())
-        {
-            var pnp = item["PNPDeviceID"] as string ?? "";
-            var caption = item["Name"] as string ?? "";
-            int open = caption.LastIndexOf("(COM", StringComparison.OrdinalIgnoreCase);
-            int close = caption.LastIndexOf(')');
-            var port = open >= 0 && close > open ? caption[(open + 1)..close] : "";
-            if (TryVidPid(pnp, out var vid, out var pid))
-                found.Add((port, vid, pid));
-        }
-        return found;
-    }
-
-    public static bool TryVidPid(string pnp, out int vid, out int pid)
-    {
-        vid = pid = 0;
-        var text = pnp.ToUpperInvariant();
-        int v = text.IndexOf("VID_", StringComparison.Ordinal);
-        int p = text.IndexOf("PID_", StringComparison.Ordinal);
-        if (v < 0 || p < 0 || v + 8 > text.Length || p + 8 > text.Length)
-            return false;
-        return int.TryParse(text.Substring(v + 4, 4), System.Globalization.NumberStyles.HexNumber, null, out vid)
-            && int.TryParse(text.Substring(p + 4, 4), System.Globalization.NumberStyles.HexNumber, null, out pid);
-    }
-}
 
 /// <summary>0416:5302 HID. Each write is report id 0x00 plus 512 bytes. Never one large buffer.</summary>
 public sealed class HidPanelLink : IDisposable

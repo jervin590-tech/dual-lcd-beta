@@ -309,38 +309,6 @@ public static class SteamLibrary
     }
 }
 
-public sealed record SerialStep(int Baud, bool Dtr, bool Rts)
-{
-    public string Profile => $"{Baud.ToString(CultureInfo.InvariantCulture)}:{(Dtr ? 1 : 0)}:{(Rts ? 1 : 0)}";
-}
-
-/// <summary>The Find My Screen probe order for an unlisted 33C3 cooler screen, 1.5 s each.</summary>
-public static class SerialLadder
-{
-    public static readonly TimeSpan StepTime = TimeSpan.FromMilliseconds(1500);
-    public static readonly SerialStep Default = new(2_000_000, true, false);
-
-    public static readonly IReadOnlyList<SerialStep> Steps =
-    [
-        new(2_000_000, true, false),
-        new(115_200, true, true),
-        new(2_000_000, true, true),
-    ];
-
-    /// <summary>Reads a saved profile ("2000000:1:0", or a bare "2000000" from older saves).</summary>
-    public static SerialStep Parse(string? profile)
-    {
-        if (string.IsNullOrWhiteSpace(profile))
-            return Default;
-        var parts = profile.Split(':');
-        if (!int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var baud) || baud is < 9600 or > 4_000_000)
-            return Default;
-        bool dtr = parts.Length < 2 || parts[1] != "0";
-        bool rts = parts.Length >= 3 && parts[2] == "1";
-        return new SerialStep(baud, dtr, rts);
-    }
-}
-
 /// <summary>The Trofeo screen driver is only for the bulk 9.16"/11.3" models (0416:5408 / 0416:5409).</summary>
 public static class TrofeoDriverGate
 {
@@ -348,7 +316,7 @@ public static class TrofeoDriverGate
         family == ScreenFamily.Trofeo && usb.Vid == 0x0416 && usb.Pid is 0x5408 or 0x5409;
 }
 
-/// <summary>Every sentence a fix card or the Find My Screen sheet can show on the main surface.</summary>
+/// <summary>Every sentence a fix card can show on the main surface.</summary>
 public static class FixCardTexts
 {
     public const string CloseOffer = "Close it so Dual LCD can show your picture.";
@@ -377,18 +345,6 @@ public static class FixCardTexts
     public const string WeStep1 = "Virtual screen ready";
     public const string WeStep2 = "Wallpaper Engine is open";
     public const string WeStep3 = "Picture is moving on the screen";
-    public const string FinderTitle = "Find My Screen";
-    public const string FinderScanning = "Looking at everything plugged into USB…";
-    public const string FinderNothing = "We didn't find a screen.";
-    public const string FinderTest = "Test & Connect";
-    public const string FinderTesting = "Testing… watch your screen.";
-    public const string FinderFoundIt = "Found it! Do you see \"Found it!\" on the screen?";
-    public const string FinderSave = "Yes, Save This Screen";
-    public const string FinderNotThis = "No, Try Another";
-    public const string FinderSaved = "Saved. Dual LCD will use this screen from now on.";
-    public const string FinderNoAnswer = "That device didn't answer like a screen.";
-    public const string FinderBusy = "Another app is using that screen. Close it and try again.";
-    public const string FinderTechnical = "Show technical details";
     public const string CableCheck1 = "Plug the screen's cable straight into the PC, not a hub.";
     public const string CableCheck2 = "Try a different USB socket on the back of the PC.";
     public const string CableCheck3 = "Unplug the screen for 10 seconds, then plug it back in.";

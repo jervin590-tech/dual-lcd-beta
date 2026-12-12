@@ -8,15 +8,14 @@ namespace DualLcd.Helper.Verbs;
 
 internal static class VendorApps
 {
-    public static ScreenFamily Family(string? flag) => flag == "trofeo" ? ScreenFamily.Trofeo : ScreenFamily.JungleLeopard;
+    public static ScreenFamily Family(string? flag) => ScreenFamily.Trofeo;
 
     /// <summary>The whitelisted image names for a family, plus one shared app only when --include names it.</summary>
     public static IReadOnlyList<string> Names(HelperCommand command)
     {
-        var family = Family(command.Family);
-        var names = (family == ScreenFamily.JungleLeopard ? VendorLock.JungleProcesses : VendorLock.TrofeoProcesses).ToList();
+        var names = VendorLock.TrofeoProcesses.ToList();
         if (command.Include != null)
-            names.Add(VendorLock.SharedProcesses.Concat(VendorLock.JungleProcesses).Concat(VendorLock.TrofeoProcesses)
+            names.Add(VendorLock.SharedProcesses.Concat(VendorLock.TrofeoProcesses)
                 .First(n => n.Equals(command.Include, StringComparison.OrdinalIgnoreCase)));
         return names;
     }

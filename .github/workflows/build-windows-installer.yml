@@ -123,13 +123,13 @@ jobs:
 
   release:
     needs: [compile-windows-api, installer]
-    # A v* tag publishes that tag. A push to main publishes v0.2.0-beta once (skipped when it already exists).
+    # A v* tag publishes that tag. A push to main publishes v0.3.0-beta once (skipped when it already exists).
     if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      DEFAULT_TAG: v0.2.0-beta
+      DEFAULT_TAG: v0.3.0-beta
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -148,4 +148,4 @@ jobs:
           fi
           cd dist
           sha256sum -c SHA256SUMS.txt
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Dual LCD $TAG" --notes "Download DualLcd-Setup.exe and run it. One Windows permission prompt sets up everything. SHA-256 sums are in SHA256SUMS.txt." DualLcd-Setup.exe DualLcd-win-x64-portable.zip SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Dual LCD $TAG" --notes "Dual LCD 0.3.0 beta: Trofeo Vision only (11.3, 9.16 and 6.86 inch), six customizable layout presets with import and export, and a fixed uninstaller. Download DualLcd-Setup.exe and run it. SHA-256 sums are in SHA256SUMS.txt." DualLcd-Setup.exe DualLcd-win-x64-portable.zip SHA256SUMS.txt

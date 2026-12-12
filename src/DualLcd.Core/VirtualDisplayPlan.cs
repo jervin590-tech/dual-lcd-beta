@@ -20,18 +20,17 @@ public static class VddCommands
 
 public static class VirtualDisplayPlan
 {
-    public static IReadOnlyList<VirtualMode> Modes(PanelModel jungle, PanelModel trofeo)
+    public static IReadOnlyList<VirtualMode> Modes(PanelModel trofeo)
     {
         var list = new List<VirtualMode>();
-        Add(list, jungle);
         Add(list, trofeo);
         return list;
     }
 
-    public static string Xml(PanelModel jungle, PanelModel trofeo, string gpuFriendlyName, int monitorCount = 2)
+    public static string Xml(PanelModel trofeo, string gpuFriendlyName, int monitorCount = 1)
     {
         var resolutions = new XElement("resolutions");
-        foreach (var mode in Modes(jungle, trofeo).Where(m => m.Hertz == 30))
+        foreach (var mode in Modes(trofeo).Where(m => m.Hertz == 30))
         {
             resolutions.Add(new XElement("resolution",
                 new XElement("width", mode.Size.Width),
@@ -52,9 +51,9 @@ public static class VirtualDisplayPlan
         return doc.ToString();
     }
 
-    public static string PowerShell(PanelModel jungle, PanelModel trofeo, string gpuFriendlyName)
+    public static string PowerShell(PanelModel trofeo, string gpuFriendlyName)
     {
-        var xml = Xml(jungle, trofeo, gpuFriendlyName);
+        var xml = Xml(trofeo, gpuFriendlyName);
         var gpu = VddCommands.SetGpu(gpuFriendlyName);
         return string.Join('\n',
         [

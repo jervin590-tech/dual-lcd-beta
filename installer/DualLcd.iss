@@ -8,7 +8,7 @@
 #define MyAppName "Dual LCD"
 #define MyAppExe "DualLcd.exe"
 #define MyAppMutex "Local\DualLcd.Instance"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "0.3.0"
 #define MyAppId "{{A7B3E1C4-9D2F-4C6A-8E15-2F0B6D9A4C31}"
 
 #define PawnIoSha "1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032"
@@ -162,11 +162,43 @@ begin
   Result := HelperNeedsRestart;
 end;
 
+[UninstallDelete]
+Type: files; Name: "{app}\helper-setup.log"
+Type: files; Name: "{app}\*.log"
+Type: filesandordirs; Name: "{app}\payloads"
+Type: dirifempty; Name: "{app}"
+
+[Code]
+{ Uninstall code may never call ExecAsOriginalUser: Inno Setup raises a fatal
+  runtime error for it during uninstall. Everything below uses Exec or the
+  registry functions only. DualLcd.Tests enforces this. }
+
+{ Ask a running Dual LCD to close, then make sure it is gone so no file is locked. }
+procedure StopRunningApp();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#MyAppExe} /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(1500);
+  { A non-zero exit only means Dual LCD was not running. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#MyAppExe} /T /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM DualLcd.Helper.exe /T /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure RemoveStartupEntries();
+begin
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DualLcd');
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Dual LCD');
+  RegDeleteValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DualLcd');
+  RegDeleteValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Dual LCD');
+end;
+
 { A silent uninstall (upgrades, winget, scripts) never shows a question; PawnIO stays. }
 function InitializeUninstall(): Boolean;
 begin
   Result := True;
   RemovePawnIo := False;
+  StopRunningApp();
   if not UninstallSilent then
     if MsgBox('Also remove PawnIO? Other apps may use it.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       RemovePawnIo := True;
@@ -177,8 +209,10 @@ var
   ResultCode: Integer;
 begin
   if CurUninstallStep = usUninstall then
-    { The Run-key entry belongs to the signed-in user, so it is removed as that user, not as the elevated admin. }
-    ExecAsOriginalUser(ExpandConstant('{app}\{#MyAppExe}'), '--unregister-startup', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  if (CurUninstallStep = usUninstall) and RemovePawnIo then
-    Exec(ExpandConstant('{app}\DualLcd.Helper.exe'), '--remove-pawnio --pipe-none', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  begin
+    StopRunningApp();
+    RemoveStartupEntries();
+    if RemovePawnIo then
+      Exec(ExpandConstant('{app}\DualLcd.Helper.exe'), '--remove-pawnio --pipe-none', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
 end;

@@ -23,14 +23,6 @@ public partial class AdvancedPane : UserControl
     private void OnSave(object? sender, RoutedEventArgs e) => Model?.Save();
     private void OnVirtualSetup(object? sender, RoutedEventArgs e) => Model?.RunVirtualDisplay();
 
-    private void OnFind(object? sender, RoutedEventArgs e)
-    {
-        if (Model is not { } m)
-            return;
-        m.AdvancedOpen = false;
-        m.OpenFinder();
-    }
-
     private void OnExport(object? sender, RoutedEventArgs e)
     {
         if (Model is not { } m)

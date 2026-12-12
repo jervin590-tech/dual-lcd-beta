@@ -5,7 +5,7 @@ namespace DualLcd.Platform;
 
 /// <summary>
 /// The app's entry to the turnkey fixes. On an installed Windows copy these are the real helper,
-/// window closing, Find My Screen, virtual display and Wallpaper Engine pieces; elsewhere the fixes
+/// window closing, virtual display and Wallpaper Engine pieces; elsewhere the fixes
 /// report honestly that they only run on Windows.
 /// </summary>
 public static class TurnkeyPlatform
@@ -17,15 +17,6 @@ public static class TurnkeyPlatform
             return new Windows.WindowsFixServices(desk);
 #endif
         return new TurnkeyFixServices(desk, new UnavailableHelperRunner(), new NoVendorWindows(), new NoVirtualDisplayHost());
-    }
-
-    public static ScreenFinderFlow CreateFinder(ScreenDesk desk)
-    {
-#if DUALLCD_WINDOWS
-        if (OperatingSystem.IsWindows())
-            return new ScreenFinderFlow(desk, new Windows.ScreenFinderService());
-#endif
-        return new ScreenFinderFlow(desk, new NoScreenInventory());
     }
 
     public static bool WallpaperEngineInstalled()
