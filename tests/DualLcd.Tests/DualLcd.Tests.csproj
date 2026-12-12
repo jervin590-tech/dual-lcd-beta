@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>DualLcd.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/DualLcd.Core/DualLcd.Core.csproj" />
+    <ProjectReference Include="../../src/DualLcd.Protocols/DualLcd.Protocols.csproj" />
+    <ProjectReference Include="../../src/DualLcd.Rendering/DualLcd.Rendering.csproj" />
+    <ProjectReference Include="../../src/DualLcd.Session/DualLcd.Session.csproj" />
+  </ItemGroup>
+</Project>

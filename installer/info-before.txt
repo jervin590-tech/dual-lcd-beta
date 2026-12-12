@@ -1,0 +1,9 @@
+Dual LCD installs for your Windows account. The components page chooses optional pieces. The installer does not close Jungle Leopard Display or TRCC, and it does not replace a USB driver by itself.
+
+PawnIO is the signed driver LibreHardwareMonitor uses for CPU temperature. Dual LCD does not install WinRing0. Windows asks you to approve PawnIO before it is installed.
+
+Virtual Display Driver is the signed Indirect Display driver used so Wallpaper Engine can target the cooler screens. Installing it asks for administrator approval. Dual LCD can then write the PF 360 (480x960 and 960x1920) and Trofeo 11.3 inch (1920x440 and 3840x880, plus the 400 and 480 alternatives) modes. An existing vdd_settings.xml is backed up first.
+
+Zadig is only for the Trofeo 9.16 and 11.3 inch panels (USB 0416:5408), which need WinUSB. Do not use Zadig on 0416:5302 (Trofeo 6.86 inch, inbox HID) or on 33C3 (Jungle Leopard, inbox USB serial).
+
+MP4 and WebM backgrounds are not decoded by an external ffmpeg.exe, so FFmpeg is not part of this installer.

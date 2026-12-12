@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RootNamespace>DualLcd.Platform</RootNamespace>
+    <AssemblyName>DualLcd.Platform</AssemblyName>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DualLcdWindows)'=='true' Or $([MSBuild]::IsOSPlatform('Windows'))">
+    <DefineConstants>$(DefineConstants);DUALLCD_WINDOWS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DualLcdWindows)'!='true' And !$([MSBuild]::IsOSPlatform('Windows'))">
+    <Compile Remove="Windows/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="HidSharp" Version="2.6.4" />
+    <PackageReference Include="LibreHardwareMonitorLib" Version="[0.9.6]" />
+    <PackageReference Include="System.IO.Ports" Version="10.0.3" />
+    <PackageReference Include="System.Management" Version="10.0.2" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DualLcd.Core/DualLcd.Core.csproj" />
+    <ProjectReference Include="../DualLcd.Protocols/DualLcd.Protocols.csproj" />
+    <ProjectReference Include="../DualLcd.Rendering/DualLcd.Rendering.csproj" />
+    <ProjectReference Include="../DualLcd.Session/DualLcd.Session.csproj" />
+  </ItemGroup>
+</Project>

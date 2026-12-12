@@ -1,0 +1,118 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DualLcd.App.MainWindow"
+        Title="Dual LCD"
+        Width="1280" Height="820"
+        MinWidth="1100" MinHeight="700"
+        Background="#0F1115"
+        WindowStartupLocation="CenterScreen">
+  <Grid ColumnDefinitions="240,*" RowDefinitions="*">
+    <Border Grid.Column="0" Background="#161A22" Padding="16" BorderBrush="#242A36" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="4">
+          <TextBlock Text="Dual LCD" FontSize="22" FontWeight="SemiBold" Foreground="#E8EEF4"/>
+          <TextBlock Text="PF 360  ·  Trofeo Vision" Foreground="#9AA4B5" FontSize="12" TextWrapping="Wrap"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,16,0,0">
+          <Button Content="Sensors" Click="OnSensors"/>
+          <Button Content="Virtual displays" Click="OnVirtual"/>
+          <Button Content="Settings" Click="OnSettings"/>
+          <Button Content="Preview" Click="OnPreview"/>
+        </StackPanel>
+        <StackPanel Spacing="10" Margin="0,20,0,0">
+          <Button Click="OnPickJungle" Background="#12151C" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+            <StackPanel>
+              <TextBlock Text="Jungle Leopard" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding JungleStatus}" TextWrapping="Wrap" FontSize="11" Foreground="#9AA4B5"/>
+            </StackPanel>
+          </Button>
+          <Button Click="OnPickTrofeo" Background="#12151C" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+            <StackPanel>
+              <TextBlock Text="Trofeo Vision" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding TrofeoStatus}" TextWrapping="Wrap" FontSize="11" Foreground="#9AA4B5"/>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="16">
+      <Border Background="#161A22" CornerRadius="12" Padding="12" Margin="0,0,0,12">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="8">
+            <TextBlock Text="{Binding SelectedTitle}" FontSize="16" FontWeight="SemiBold"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ToggleButton Content="Custom / Telemetry" IsChecked="{Binding CustomMode}"/>
+              <ToggleButton Content="Virtual Monitor" IsChecked="{Binding VirtualMode}"/>
+              <TextBlock Text="Brightness" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+              <Slider Minimum="0" Maximum="100" Width="140" Value="{Binding Brightness}"/>
+              <TextBlock Text="Rotation" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+              <ComboBox Width="90" SelectedIndex="{Binding RotationIndex}">
+                <ComboBoxItem Content="0°"/>
+                <ComboBoxItem Content="90°"/>
+                <ComboBoxItem Content="180°"/>
+                <ComboBoxItem Content="270°"/>
+              </ComboBox>
+              <ToggleButton Content="Sleep" IsChecked="{Binding Paused}"/>
+              <ToggleSwitch Content="Simulation" IsChecked="{Binding Simulation}"/>
+              <ToggleSwitch Content="Gaming mode" IsChecked="{Binding GamingMode}"/>
+              <Button Content="Background" Click="OnBackground"/>
+            </StackPanel>
+          </StackPanel>
+          <TextBlock Grid.Column="1" Text="{Binding FpsText}" VerticalAlignment="Center" Foreground="#9AA4B5"/>
+        </Grid>
+      </Border>
+
+      <Grid Grid.Row="1" ColumnDefinitions="*,320">
+        <Border Background="#090B10" CornerRadius="18" Padding="18" Margin="0,0,12,0" BorderBrush="#2A3140" BorderThickness="8">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
+              <Button Content="Identify screen" Click="OnIdentify"/>
+              <TextBlock Text="{Binding ResolutionText}" VerticalAlignment="Center" Foreground="#9AA4B5" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Image Source="{Binding Preview}" Stretch="Uniform"/>
+          </DockPanel>
+        </Border>
+        <Border Grid.Column="1" Background="#161A22" CornerRadius="12" Padding="14">
+          <ScrollViewer>
+            <StackPanel Spacing="10" IsVisible="{Binding ShowPreview}">
+              <TextBlock Text="Inspector" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding PerfText}" Foreground="#9AA4B5" TextWrapping="Wrap"/>
+              <TextBlock Text="Virtual display GPU" Foreground="#9AA4B5"/>
+              <ComboBox SelectedIndex="{Binding GpuIndex}" ItemsSource="{Binding GpuNames}"/>
+              <TextBlock Text="Trofeo model" Foreground="#9AA4B5" IsVisible="{Binding TrofeoSelected}"/>
+              <ComboBox SelectedIndex="{Binding TrofeoModelIndex}" IsVisible="{Binding TrofeoSelected}">
+                <ComboBoxItem Content="6.86&quot;  1280×480"/>
+                <ComboBoxItem Content="9.16&quot;  1920×462"/>
+                <ComboBoxItem Content="11.3&quot;  1920×440"/>
+              </ComboBox>
+              <TextBlock Text="11.3&quot; picture size" Foreground="#9AA4B5" IsVisible="{Binding ShowTrofeo113}"/>
+              <ComboBox SelectedIndex="{Binding Trofeo113Index}" IsVisible="{Binding ShowTrofeo113}">
+                <ComboBoxItem Content="1920×440  default"/>
+                <ComboBoxItem Content="1920×400"/>
+                <ComboBoxItem Content="1920×480"/>
+              </ComboBox>
+              <TextBlock Text="Theme" Foreground="#9AA4B5"/>
+              <ComboBox SelectedIndex="{Binding ThemeIndex}">
+                <ComboBoxItem Content="Obsidian Telemetry"/>
+                <ComboBoxItem Content="Graphite Split"/>
+                <ComboBoxItem Content="Crimson Telemetry"/>
+              </ComboBox>
+              <CheckBox Content="Telemetry HUD on Wallpaper Engine" IsChecked="{Binding Overlay}"/>
+              <TextBlock Text="{Binding Warning}" Foreground="#E11D2E" TextWrapping="Wrap"/>
+              <Button Content="Release device" Click="OnRelease"/>
+              <Button Content="Ask the other app to close" Click="OnAsk"/>
+              <Button Content="Retry" Click="OnRetry"/>
+              <Button Content="Ignore for this screen" Click="OnIgnore"/>
+              <Button Content="Save profile" Click="OnSave"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <Border Grid.Row="2" Background="#161A22" CornerRadius="10" Padding="10" Margin="0,12,0,0">
+        <TextBlock Text="{Binding Banner}" TextWrapping="Wrap" Foreground="#E8EEF4"/>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

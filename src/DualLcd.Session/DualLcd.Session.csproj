@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DualLcd.Session</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.IO.Hashing" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DualLcd.Core/DualLcd.Core.csproj" />
+    <ProjectReference Include="../DualLcd.Protocols/DualLcd.Protocols.csproj" />
+    <ProjectReference Include="../DualLcd.Rendering/DualLcd.Rendering.csproj" />
+  </ItemGroup>
+</Project>

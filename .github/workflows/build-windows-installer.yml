@@ -1,0 +1,93 @@
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-windows-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Compile the Windows platform on Linux
+        run: dotnet build DualLcd.sln -c Release -p:DualLcdWindows=true
+
+  installer:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+            if (-not (Test-Path $iscc)) {
+              choco install innosetup --no-progress -y
+            }
+            $env:Path = "C:\Program Files (x86)\Inno Setup 6;$env:Path"
+            "PATH=$env:Path" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+
+      - name: Restore with the lock file and build
+        shell: pwsh
+        run: |
+          dotnet restore DualLcd.sln --locked-mode
+          dotnet build DualLcd.sln -c Release --no-restore
+
+      - name: Test, publish, installer, and portable zip
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -RequireIscc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DualLcd-windows
+          path: |
+            dist/DualLcd-Setup.exe
+            dist/DualLcd-win-x64-portable.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.1.0-beta'
+          if ($env:REF_TYPE -eq 'tag') { $tag = $env:REF_NAME }
+          $files = @('dist/DualLcd-Setup.exe', 'dist/DualLcd-win-x64-portable.zip', 'dist/SHA256SUMS.txt')
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          $global:LASTEXITCODE = 0
+          if ($exists) {
+            gh release upload $tag @files --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+          }
+          else {
+            $notes = "Dual LCD beta build from commit $env:COMMIT_SHA.`n`nDownload DualLcd-Setup.exe and run it (per-user install, no admin needed for the app itself). A portable zip and SHA-256 checksums are attached."
+            $createArgs = @('release', 'create', $tag) + $files + @('--title', "Dual LCD $tag", '--notes', $notes, '--latest')
+            if ($env:REF_TYPE -ne 'tag') { $createArgs += @('--target', $env:COMMIT_SHA) }
+            gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }
