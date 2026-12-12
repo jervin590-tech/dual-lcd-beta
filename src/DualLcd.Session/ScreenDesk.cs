@@ -1,280 +1,8 @@
-using DualLcd.Core;
-using DualLcd.Protocols;
-using DualLcd.Rendering;
-using SkiaSharp;
-
-namespace DualLcd.Session;
-
-public sealed class ScreenChannel
-{
-    public required string Slot { get; init; }
-    public required ScreenFamily Family { get; init; }
-    public PanelModel Model { get; set; } = PanelCatalog.JungleLeopardPf360;
-    public PanelLinkMachine Link { get; } = new();
-    public BuiltInTheme Theme { get; set; } = BuiltInTheme.Obsidian;
-    public ScreenMode Mode { get; set; } = ScreenMode.Custom;
-    public int Brightness { get; set; } = 80;
-    public MountRotation Rotation { get; set; } = MountRotation.Deg0;
-    public ScaleMode Scale { get; set; } = ScaleMode.Cover;
-    public bool OverlayOnCapture { get; set; }
-    public bool Paused { get; set; }
-    public bool ForceFullHeight { get; set; }
-    public bool IgnoreConflict { get; set; }
-    public string? BackgroundPath { get; set; }
-    public string? BackgroundKey { get; set; }
-    public string? BackgroundWarning { get; set; }
-    public IReadOnlyList<int> FrameDelays { get; set; } = [];
-    public SKBitmap? Background { get; set; }
-    public SizePx Framebuffer { get; set; }
-    public byte[] PreviewPng { get; set; } = [];
-    public byte[]? LastJpeg { get; set; }
-    public byte[]? LastWire { get; set; }
-    public int FrameSeq { get; private set; }
-    public int Composes { get; private set; }
-    public int ResendSeq { get; private set; }
-    public DateTimeOffset LastWireAt { get; set; }
-    public FrameKey LastKey { get; set; }
-    public bool HasKey { get; set; }
-    public DateTimeOffset LastCompose { get; set; }
-    public DateTimeOffset LastPreview { get; set; }
-    public int SentBrightness { get; set; } = -1;
-
-    public void MarkResend(DateTimeOffset now)
-    {
-        ResendSeq++;
-        LastWireAt = now;
-        HostSignals.SignalFrame();
-    }
-    public byte[] Wire { get; private set; } = [];
-    public int WireLength { get; set; }
-    public int PreviewW { get; set; }
-    public int PreviewH { get; set; }
-    public byte[] PreviewBgra { get; set; } = [];
-    public SKBitmap? Thumb { get; set; }
-    public JpegQuality Jpeg { get; } = new();
-
-    public void EnsureWire(int bytes)
-    {
-        if (Wire.Length < bytes)
-            Wire = GC.AllocateUninitializedArray<byte>(bytes, pinned: true);
-    }
-    public int LastReportCount { get; set; }
-    public double LatencyMs { get; set; }
-    public int Pushes { get; set; }
-    public DateTimeOffset IdentifyUntil { get; set; }
-    public DateTimeOffset LastSeen { get; set; }
-    public string? Warning { get; set; }
-    public bool DimPixels { get; set; }
-    public byte HidPm { get; set; }
-    public byte HidSub { get; set; }
-    public ulong? LastHash { get; private set; }
-    public DateTimeOffset LastPush { get; private set; }
-    private ulong? _hash;
-    private DateTimeOffset _lastPush = DateTimeOffset.MinValue;
-
-    public SizePx DesignSize =>
-        Rotation is MountRotation.Deg90 or MountRotation.Deg270 ? Framebuffer.Swapped : Framebuffer;
-
-    public string Summary =>
-        $"{Model.Product}  {Model.Usb.Text}  framebuffer {Framebuffer}  view {DesignSize}  {Link.Phase}";
-
-    public bool Due(DateTimeOffset now, TimeSpan keepalive)
-    {
-        if (Paused || Link.Phase is PanelPhase.Released or PanelPhase.HeldByOtherApp or PanelPhase.Suspended or PanelPhase.Missing)
-            return false;
-        return LastJpeg == null || CapturePacer.ShouldEncode(_hash, _hash ?? 0, _lastPush, now, keepalive);
-    }
-
-    public void NoteFrame()
-    {
-        FrameSeq++;
-        Composes++;
-    }
-
-    public void MarkPushed(DateTimeOffset now, ulong hash)
-    {
-        _lastPush = now;
-        _hash = hash;
-        LastPush = now;
-        LastHash = hash;
-        Pushes++;
-    }
-}
-
-public sealed class CapturedDesktop
-{
-    public SizePx Size { get; set; }
-    public SKBitmap? Frame { get; set; }
-    public bool AccessLost { get; set; }
-    public int Recreations { get; set; }
-
-    public void NoteAccessLost()
-    {
-        AccessLost = true;
-        Recreations++;
-    }
-
-    public object Sync { get; } = new();
-    public int Version { get; private set; }
-    private SKBitmap? _front;
-    private SKBitmap? _back;
-
-    public SKBitmap Rent(int width, int height)
-    {
-        lock (Sync)
-        {
-            if (_back == null || _back.Width != width || _back.Height != height)
-            {
-                _back?.Dispose();
-                _back = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
-            }
-            return _back;
+[... earlier output omitted: 419 lines, 15043 characters dropped from the start ...]
+            using var png = frame.Encode(SKEncodedImageFormat.Png, 90);
+            channel.PreviewPng = png?.ToArray() ?? [];
         }
-    }
-
-    public void Publish()
-    {
-        lock (Sync)
-        {
-            if (_back == null)
-                return;
-            (_front, _back) = (_back, _front);
-            Frame = _front;
-            AccessLost = false;
-            Size = new SizePx(_front.Width, _front.Height);
-            Version++;
-        }
-    }
-
-    public void Swap(SKBitmap frame)
-    {
-        lock (Sync)
-        {
-            var previous = Frame;
-            Frame = frame;
-            AccessLost = false;
-            Size = new SizePx(frame.Width, frame.Height);
-            if (!ReferenceEquals(previous, _front) && !ReferenceEquals(previous, _back))
-                previous?.Dispose();
-            Version++;
-        }
-    }
-
-    public void Recreated(SKBitmap frame) => Swap(frame);
-}
-
-/// <summary>
-/// The desk both screens share: simulation, themes, wire packets, conflicts,
-/// sleep/wake and the virtual-monitor path. Hardware opens sit behind this.
-/// </summary>
-public sealed class ScreenDesk : IDisposable
-{
-    private readonly Sparkline _cpu = new(60);
-    private readonly Sparkline _gpu = new(60);
-    private int _lastSparkSecond = int.MinValue;
-    public ScreenChannel Jungle { get; }
-    public ScreenChannel Trofeo { get; }
-    public bool Simulation { get; private set; } = true;
-    public string? ProfileDirectory { get; set; }
-    public ScreenChannel? PreviewChannel { get; set; }
-    public bool PreviewWanted { get; set; } = true;
-    public bool WritePreviewPng { get; set; } = true;
-    public bool Media { get; set; } = true;
-    public TelemetrySnapshot Telemetry { get; private set; }
-    public CapturedDesktop Capture { get; } = new();
-    public RollingLog? Log { get; set; }
-    private readonly List<string> _notes = [];
-    private readonly object _noteGate = new();
-    public IReadOnlyList<string> Notes => NotesSnapshot();
-
-    private readonly string[] _ring = new string[500];
-    private int _ringHead;
-    private int _ringCount;
-    private int _ringRepeat;
-
-    public void AddNote(string line)
-    {
-        string? logged = null;
-        lock (_noteGate)
-        {
-            int last = _ringCount == 0 ? -1 : (_ringHead - 1 + _ring.Length) % _ring.Length;
-            if (last >= 0 && _ring[last] == line)
-            {
-                _ringRepeat++;
-                return;
-            }
-            if (_ringRepeat > 0 && last >= 0)
-                logged = _ring[last] + " ×" + (_ringRepeat + 1);
-            _ringRepeat = 0;
-            _ring[_ringHead] = line;
-            _ringHead = (_ringHead + 1) % _ring.Length;
-            if (_ringCount < _ring.Length)
-                _ringCount++;
-            _notes.Clear();
-            for (int i = 0; i < _ringCount; i++)
-            {
-                int index = (_ringHead - _ringCount + i + _ring.Length) % _ring.Length;
-                _notes.Add(_ring[index]);
-            }
-            logged ??= line;
-        }
-        try
-        {
-            if (logged != null && logged != line)
-                Log?.Write($"{DateTimeOffset.Now:HH:mm:ss} {logged}");
-            Log?.Write($"{DateTimeOffset.Now:HH:mm:ss} {line}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
-    public string[] NotesSnapshot()
-    {
-        lock (_noteGate)
-            return _notes.ToArray();
-    }
-    public string Banner { get; private set; } = "Simulated preview. Both screens are drawn here even when nothing is plugged in.";
-    public ConflictNotice? Conflict { get; private set; }
-    public IReadOnlyList<string> Processes { get; private set; } = [];
-    public PawnIoStatus Pawn { get; private set; } = PawnIoPolicy.Evaluate(false, null);
-    public string CpuLabel { get; set; } = "CPU";
-    public string GpuLabel { get; set; } = "GPU";
-    public string? ChosenGpu { get; private set; }
-    private string? _adapterKey;
-    public int BackgroundDecodes { get; private set; }
-    public bool UseHwinfo { get; set; } = true;
-    public IReadOnlyList<GpuAdapter> Adapters { get; private set; } = [];
-    public GpuSensors? LiveGpu { get; set; }
-    public LhmSessionPolicy GpuSession { get; } = new();
-
-    public ScreenDesk()
-    {
-        Jungle = new ScreenChannel
-        {
-            Slot = "jungle",
-            Family = ScreenFamily.JungleLeopard,
-            Model = PanelCatalog.JungleLeopardPf360,
-            Framebuffer = PanelCatalog.JungleLeopardPf360.Framebuffer,
-            Rotation = MountRotation.Deg90,
-            Brightness = 80,
-            Theme = BuiltInTheme.Obsidian,
-        };
-        Trofeo = new ScreenChannel
-        {
-            Slot = "trofeo",
-            Family = ScreenFamily.Trofeo,
-            Model = PanelCatalog.Trofeo686,
-            Framebuffer = PanelCatalog.Trofeo686.Framebuffer,
-            Rotation = MountRotation.Deg0,
-            Brightness = 100,
-            Theme = BuiltInTheme.Graphite,
-            DimPixels = true,
-            HidPm = 128,
-            HidSub = 1,
-        };
-        Telemetry = SimulatedTelemetry.Sample(DateTimeOffset.UnixEpoch, true);
-        EnterSimulation();
+        channel.LastPreview = now;
     }
 
     public void EnterSimulation()
@@ -304,6 +32,8 @@ public sealed class ScreenDesk : IDisposable
 
     private void LeaveSimulationCore()
     {
+        if (!Simulation)
+            return;
         var now = DateTimeOffset.UtcNow;
         Simulation = false;
         Jungle.Link.LeaveSimulation(now);
@@ -479,9 +209,14 @@ public sealed class ScreenDesk : IDisposable
 
     private void PollCore(DateTimeOffset now, IReadOnlyList<DetectedUsb> devices, IReadOnlyList<string> processes, bool openDeniedJungle, bool openDeniedTrofeo)
     {
+        ScanCount++;
         Processes = processes;
         if (Simulation)
+        {
+            NoteDemoDevices(devices);
             return;
+        }
+        RefreshCandidates(devices);
         Consider(Jungle, now, devices, processes, openDeniedJungle);
         Consider(Trofeo, now, devices, processes, openDeniedTrofeo);
         var warning = Jungle.Warning ?? Trofeo.Warning;
@@ -668,6 +403,10 @@ public sealed class ScreenDesk : IDisposable
         ForceFullHeight = channel.ForceFullHeight,
         Trofeo113Height = Trofeo113Height,
         BackgroundPath = channel.BackgroundPath,
+        UserUsb = channel.UserUsb?.Text,
+        SerialProfile = channel.SerialProfile,
+        InstanceHash = channel.InstanceHash,
+        Hidden = channel.Hidden,
     };
 
     public void Apply(ScreenProfile profile)
@@ -689,6 +428,10 @@ public sealed class ScreenDesk : IDisposable
         channel.OverlayOnCapture = profile.OverlayOnCapture;
         channel.ForceFullHeight = profile.ForceFullHeight;
         channel.BackgroundPath = profile.BackgroundPath;
+        channel.Hidden = profile.Hidden;
+        channel.SerialProfile = profile.SerialProfile;
+        channel.InstanceHash = profile.InstanceHash;
+        channel.UserUsb = ParseUsb(profile.UserUsb);
         LoadBackground(channel, DateTimeOffset.UtcNow);
         if (channel.Slot == Trofeo.Slot && Trofeo113Sizes.IsChoice(profile.Trofeo113Height))
             SetTrofeo113Height(profile.Trofeo113Height);
@@ -721,6 +464,12 @@ public sealed class ScreenDesk : IDisposable
         if (again != null)
             GpuLabel = again.Name;
     }
+
+    /// <summary>Everything SaveProfiles writes, as one string, so autosave can tell when something changed.</summary>
+    public string ProfileSnapshot() =>
+        System.Text.Json.JsonSerializer.Serialize(Profile(Jungle)) + "\n" +
+        System.Text.Json.JsonSerializer.Serialize(Profile(Trofeo)) + "\n" +
+        System.Text.Json.JsonSerializer.Serialize(new MachineFile(CpuLabel, ChosenGpu, Simulation, PerformancePlan.Mode.ToString()));
 
     public void SaveProfiles(string directory)
     {
@@ -784,7 +533,12 @@ public sealed class ScreenDesk : IDisposable
         if (channel.Link.Phase is PanelPhase.Released or PanelPhase.HeldByOtherApp or PanelPhase.Suspended)
             return;
         if (!Simulation && channel.Link.Phase is not (PanelPhase.Streaming or PanelPhase.Simulated))
+        {
+            if (PreviewWanted && (PreviewChannel == null || ReferenceEquals(PreviewChannel, channel))
+                && (channel.LastPreview == default || now - channel.LastPreview >= PerformancePlan.PreviewInterval))
+                PublishPreview(channel, now);
             return;
+        }
         var key = MakeKey(channel, now);
         if (channel.HasKey && channel.LastKey == key && channel.LastJpeg != null)
         {
@@ -866,16 +620,19 @@ public sealed class ScreenDesk : IDisposable
         var theme = channel.Theme;
         var scale = channel.Scale;
         var design = channel.DesignSize;
+        if (channel.IdentifyStyle == IdentifyStyle.FoundIt && channel.IdentifyUntil > now)
+            return ThemeStudio.FoundIt(design, channel.Model.Product);
         if (channel.IdentifyUntil > now)
             return ThemeStudio.Identify(design, channel.Model.Product, channel.Family == ScreenFamily.JungleLeopard ? ThemeStudio.Amber : ThemeStudio.Crimson);
         if (channel.Mode == ScreenMode.VirtualMonitor)
         {
             SKBitmap captured;
             var disposeCaptured = false;
-            lock (Capture.Sync)
+            var desktop = channel.ActiveCapture(Capture);
+            lock (desktop.Sync)
             {
-                if (Capture.Frame != null)
-                    captured = Capture.Frame;
+                if (desktop.Frame != null)
+                    captured = desktop.Frame;
                 else
                 {
                     captured = SyntheticWallpaper(channel.Model.VirtualMonitor, channel.Model.Product);
@@ -918,7 +675,10 @@ public sealed class ScreenDesk : IDisposable
 
     private void Consider(ScreenChannel channel, DateTimeOffset now, IReadOnlyList<DetectedUsb> devices, IReadOnlyList<string> processes, bool openDenied)
     {
-        var present = devices.Any(d => d.Vid == channel.Model.Usb.Vid && d.Pid == channel.Model.Usb.Pid);
+        if (channel.Hidden)
+            return;
+        var usb = channel.EffectiveUsb;
+        var present = devices.Any(d => d.Vid == usb.Vid && d.Pid == usb.Pid && (!d.Candidate || channel.UserUsb == usb));
         if (!present)
         {
             var sibling = devices.FirstOrDefault(d => PanelCatalog.Match(d.Vid, d.Pid).Any(m => m.Family == channel.Family));
@@ -934,6 +694,8 @@ public sealed class ScreenDesk : IDisposable
         {
             if (!present)
                 channel.Link.DeviceAbsent(now);
+            else if (channel.Link.Phase == PanelPhase.Failed && now >= channel.Link.ParkedUntil)
+                channel.Link.RearmFromPark(now);
             return;
         }
         if (channel.Link.Phase is PanelPhase.Released or PanelPhase.Suspended)
@@ -941,7 +703,7 @@ public sealed class ScreenDesk : IDisposable
         var warning = channel.IgnoreConflict ? null : VendorLock.Detect(channel.Family, processes, openDenied && present);
         if (openDenied && present)
         {
-            channel.Link.Held(warning?.Message ?? "The USB device is busy.", HeldReason.PortBusy);
+            channel.Link.Held(warning?.Message ?? "The USB device is busy.", HeldReason.PortBusy, now);
             channel.Warning = channel.Link.Detail;
             return;
         }
@@ -960,6 +722,16 @@ public sealed class ScreenDesk : IDisposable
         }
         if (channel.Link.Phase == PanelPhase.HeldByOtherApp)
         {
+            if (channel.Link.Hold == HeldReason.PortBusy && present)
+            {
+                var wait = usb.Pid == 0x7792 ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(5);
+                if (now - channel.Link.HeldAt >= wait)
+                {
+                    channel.Link.Reclaim(now);
+                    QuietIf7792(channel, now);
+                }
+                return;
+            }
             if (channel.Link.Hold != HeldReason.Vendor)
                 return;
             if (!channel.IgnoreConflict && VendorLock.Find(channel.Family, processes) != null)
@@ -1225,4 +997,4 @@ public readonly record struct FrameKey(
     int Theme, int W, int H, int Rotation, int Scale, int Brightness,
     bool Identify, bool Overlay, bool Virtual, int Background, long Clock, int Spark, int Capture, int Telemetry);
 
-public sealed record DetectedUsb(int Vid, int Pid, string Path, string? Port, string DriverService);
+public sealed record DetectedUsb(int Vid, int Pid, string Path, string? Port, string DriverService, bool Candidate = false, string? InstanceHash = null);

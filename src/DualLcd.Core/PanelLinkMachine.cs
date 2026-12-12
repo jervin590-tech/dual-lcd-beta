@@ -22,6 +22,8 @@ public static class ReconnectSchedule
             attempt = 0;
         return Backoff[Math.Min(attempt, Backoff.Length - 1)];
     }
+
+    public static TimeSpan Park(int cycle) => cycle <= 0 ? TimeSpan.FromSeconds(15) : TimeSpan.FromSeconds(30);
 }
 
 /// <summary>
@@ -38,6 +40,9 @@ public sealed class PanelLinkMachine
     public int Handshakes { get; private set; }
     public HeldReason Hold { get; private set; }
     public DateTimeOffset NextAttempt { get; private set; } = DateTimeOffset.MinValue;
+    public DateTimeOffset HeldAt { get; private set; } = DateTimeOffset.MinValue;
+    public DateTimeOffset ParkedUntil { get; private set; } = DateTimeOffset.MaxValue;
+    public int ParkedCycles { get; private set; }
     public string Detail { get; private set; } = "No device.";
     public bool CloseHandles { get; private set; }
 
@@ -74,6 +79,8 @@ public sealed class PanelLinkMachine
             Phase = PanelPhase.Missing;
             Hold = HeldReason.None;
             Attempt = 0;
+            ParkedCycles = 0;
+            ParkedUntil = DateTimeOffset.MaxValue;
             Generation++;
             NextAttempt = now;
             CloseHandles = true;
@@ -93,6 +100,8 @@ public sealed class PanelLinkMachine
             return;
         if (Phase is PanelPhase.Failed or PanelPhase.Unsupported)
             Attempt = 0;
+        ParkedCycles = 0;
+        ParkedUntil = DateTimeOffset.MaxValue;
         Phase = PanelPhase.Missing;
         CloseHandles = true;
         NextAttempt = now + ReconnectSchedule.AbsentPoll;
@@ -136,6 +145,8 @@ public sealed class PanelLinkMachine
             }
             Phase = PanelPhase.Streaming;
             Attempt = 0;
+            ParkedCycles = 0;
+            ParkedUntil = DateTimeOffset.MaxValue;
             CloseHandles = false;
             Detail = detail;
             return true;
@@ -152,6 +163,7 @@ public sealed class PanelLinkMachine
             if (Attempt >= ReconnectSchedule.Backoff.Length)
             {
                 Phase = PanelPhase.Failed;
+                ParkedUntil = now + ReconnectSchedule.Park(ParkedCycles++);
                 NextAttempt = DateTimeOffset.MaxValue;
                 Detail = reason + " Stopped after the backoff window. Press Retry or replug the panel.";
                 return;
@@ -165,15 +177,30 @@ public sealed class PanelLinkMachine
 
     public void Held(string message) => Held(message, HeldReason.Vendor);
 
-    public void Held(string message, HeldReason reason)
+    public void Held(string message, HeldReason reason) => Held(message, reason, DateTimeOffset.UtcNow);
+
+    public void Held(string message, HeldReason reason, DateTimeOffset at)
     {
         lock (_gate)
         {
             Phase = PanelPhase.HeldByOtherApp;
             Hold = reason;
+            HeldAt = at;
             Generation++;
             CloseHandles = true;
             Detail = message;
+        }
+    }
+
+    public void RearmFromPark(DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            Phase = PanelPhase.Backoff;
+            Attempt = ReconnectSchedule.Backoff.Length - 1;
+            NextAttempt = now;
+            CloseHandles = true;
+            Detail = "Trying again automatically.";
         }
     }
 

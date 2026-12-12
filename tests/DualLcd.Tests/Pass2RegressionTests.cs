@@ -371,11 +371,9 @@ public class Pass2RegressionTests
     public void Seed_command_is_quoted_for_cmd()
     {
         var iss = File.ReadAllText(Path.Combine(Repo(), "installer", "DualLcd.iss"));
-        Assert.Contains("/c \"\"", iss);
-        Assert.Contains("&&", iss);
-        var cmd = File.ReadAllText(Path.Combine(Repo(), "installer", "seed-vdd.cmd"));
-        Assert.Contains("exit /b 2", cmd);
-        Assert.Contains("echo original>", cmd);
+        Assert.Contains("DualLcd.Helper.exe", iss);
+        Assert.Equal(BackupKind.Error, BackupPlan.Decide(false, true, false, true));
+        Assert.Equal(BackupKind.Original, BackupPlan.Decide(false, true, false, false));
     }
 
     [Fact]

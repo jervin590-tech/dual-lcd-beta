@@ -1,0 +1,33 @@
+[Version]
+Signature   = "$Windows NT$"
+Class       = USBDevice
+ClassGuid   = {88BAE032-5A81-49F0-BC3D-A4FF138216D6}
+Provider    = %Mfg%
+CatalogFile = dual-lcd-trofeo.cat
+DriverVer   = 12/11/2026,1.0.0.0
+
+[Manufacturer]
+%Mfg% = Devices,NTamd64
+
+[Devices.NTamd64]
+%Trofeo5408% = WinUsbInstall, USB\VID_0416&PID_5408
+%Trofeo5409% = WinUsbInstall, USB\VID_0416&PID_5409
+
+[WinUsbInstall.NT]
+Include = winusb.inf
+Needs   = WINUSB.NT
+
+[WinUsbInstall.NT.Services]
+Include = winusb.inf
+Needs   = WINUSB.NT.Services
+
+[WinUsbInstall.NT.HW]
+AddReg = Dev_AddReg
+
+[Dev_AddReg]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{7E2A9C14-5B63-4F08-A1D7-6C8E0F3B24A9}"
+
+[Strings]
+Mfg        = "Dual LCD"
+Trofeo5408 = "Trofeo screen"
+Trofeo5409 = "Trofeo screen"

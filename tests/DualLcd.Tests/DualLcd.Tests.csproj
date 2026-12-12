@@ -14,5 +14,7 @@
     <ProjectReference Include="../../src/DualLcd.Protocols/DualLcd.Protocols.csproj" />
     <ProjectReference Include="../../src/DualLcd.Rendering/DualLcd.Rendering.csproj" />
     <ProjectReference Include="../../src/DualLcd.Session/DualLcd.Session.csproj" />
+    <!-- Loaded only through reflection (VerbRegistry), so no Windows-only API is called from the tests. -->
+    <ProjectReference Include="../../src/DualLcd.Helper/DualLcd.Helper.csproj" />
   </ItemGroup>
 </Project>

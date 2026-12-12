@@ -1,5 +1,6 @@
 using Avalonia;
 using DualLcd.Core;
+using DualLcd.Platform;
 using DualLcd.Protocols;
 using DualLcd.Rendering;
 using DualLcd.Session;
@@ -15,6 +16,11 @@ internal static class Program
     public static int Main(string[] args)
     {
         AppIdentity.Guard();
+        LaunchOptions.Current = LaunchOptions.Parse(args);
+        if (LaunchOptions.Current.RegisterStartup)
+            return OperatingSystem.IsWindows() ? StartupRegistration.Register(Environment.ProcessPath ?? "") : 0;
+        if (LaunchOptions.Current.UnregisterStartup)
+            return OperatingSystem.IsWindows() ? StartupRegistration.Unregister() : 0;
         if (args.Contains("--selftest"))
             return SelfTest();
         if (args.Contains("--export-previews"))

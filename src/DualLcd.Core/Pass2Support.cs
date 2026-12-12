@@ -58,26 +58,30 @@ public sealed record DisplayOutput(string GdiName, string Adapter, string Monito
 
 public static class OutputSelector
 {
-    public static int? Pick(IReadOnlyList<DisplayOutput> outputs, int width, int height)
+    public static int? Pick(IReadOnlyList<DisplayOutput> outputs, int width, int height) =>
+        Pick(outputs, width, height, new HashSet<int>());
+
+    public static int? Pick(IReadOnlyList<DisplayOutput> outputs, int width, int height, IReadOnlySet<int> exclude)
     {
+        int? virtualAny = null;
+        int? exactFree = null;
         foreach (var output in outputs)
         {
-            if (output.Primary)
+            if (output.Primary || exclude.Contains(output.Index))
                 continue;
-            if (IsVirtual(output.Monitor) || IsVirtual(output.Adapter))
+            bool virtualOutput = IsVirtualName(output.Monitor) || IsVirtualName(output.Adapter);
+            bool exact = output.Width == width && output.Height == height;
+            if (virtualOutput && exact)
                 return output.Index;
+            if (virtualOutput && virtualAny == null)
+                virtualAny = output.Index;
+            if (exact && exactFree == null)
+                exactFree = output.Index;
         }
-        foreach (var output in outputs)
-        {
-            if (output.Primary)
-                continue;
-            if (output.Width == width && output.Height == height)
-                return output.Index;
-        }
-        return null;
+        return virtualAny ?? exactFree;
     }
 
-    private static bool IsVirtual(string text) =>
+    public static bool IsVirtualName(string text) =>
         text.Contains("Virtual Display Driver", StringComparison.OrdinalIgnoreCase)
         || text.Contains("MttVDD", StringComparison.OrdinalIgnoreCase)
         || text.Contains("IddSampleDriver", StringComparison.OrdinalIgnoreCase);
@@ -116,14 +120,17 @@ public sealed class VddCoordinator
 
 public static class VendorCloser
 {
-    public static IReadOnlyList<string> Targets(IEnumerable<string> processes, ScreenFamily family)
+    public static IReadOnlyList<string> Targets(IEnumerable<string> processes, ScreenFamily family) =>
+        Targets(processes, family, false);
+
+    public static IReadOnlyList<string> Targets(IEnumerable<string> processes, ScreenFamily family, bool includeShared)
     {
         var hits = new List<string>();
         foreach (var name in processes)
         {
-            if (VendorLock.SharedProcesses.Contains(name, StringComparer.OrdinalIgnoreCase))
+            if (!includeShared && VendorLock.SharedProcesses.Contains(name, StringComparer.OrdinalIgnoreCase))
                 continue;
-            if (VendorLock.Find(family, [name]) != null)
+            if (VendorLock.Find(family, [name], includeShared) != null)
                 hits.Add(name);
         }
         return hits;

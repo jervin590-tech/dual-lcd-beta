@@ -342,6 +342,8 @@ public sealed class HongtaiSession
     private readonly int _pid;
     private readonly SizePx _fallback;
     private readonly TimeSpan _resendEvery;
+    private readonly TimeSpan _setupTimeout;
+    public bool? SetupAcked { get; private set; }
     private DateTimeOffset _lastImage = DateTimeOffset.MinValue;
     private byte[]? _lastPacket;
     public HongtaiIdentity? Identity { get; private set; }
@@ -351,12 +353,13 @@ public sealed class HongtaiSession
     private readonly IPacer _pacer;
     public IReadOnlyList<TimeSpan> Waits => _pacer.Waits;
 
-    public HongtaiSession(IByteLink link, int pid, SizePx fallback, TimeSpan? resendEvery = null, IPacer? pacer = null)
+    public HongtaiSession(IByteLink link, int pid, SizePx fallback, TimeSpan? resendEvery = null, IPacer? pacer = null, TimeSpan? setupTimeout = null)
     {
         _link = link;
         _pid = pid;
         _fallback = fallback;
         _resendEvery = resendEvery ?? TimeSpan.FromSeconds(1);
+        _setupTimeout = setupTimeout ?? TimeSpan.FromSeconds(3);
         _pacer = pacer ?? ImmediatePacer.Instance;
     }
 
@@ -392,7 +395,15 @@ public sealed class HongtaiSession
         else if (Identity.SendSetup15)
         {
             _link.Write(HongtaiCodec.MajestySetup());
-            ReadFrame(HongtaiCodec.CmdSetup, TimeSpan.FromSeconds(3));
+            try
+            {
+                ReadFrame(HongtaiCodec.CmdSetup, _setupTimeout);
+                SetupAcked = true;
+            }
+            catch (ProtocolException)
+            {
+                SetupAcked = false;
+            }
         }
         return Identity;
     }

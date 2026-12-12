@@ -56,8 +56,8 @@ public static class VendorLock
 
         var who = hit ?? "another program";
         var message = family == ScreenFamily.JungleLeopard
-            ? $"{who} is using the Jungle Leopard screen. Close it from its own tray, or press Release device if Dual LCD still holds the COM port. Dual LCD will not kill it."
-            : $"{who} is using the Trofeo. Close it from its own tray, or press Release device if Dual LCD still holds the USB device. Dual LCD will not kill it.";
+            ? $"{who} is using the Jungle Leopard screen. Close it from its own tray, or press Release device if Dual LCD still holds the COM port. Dual LCD will not kill it without your OK."
+            : $"{who} is using the Trofeo. Close it from its own tray, or press Release device if Dual LCD still holds the USB device. Dual LCD will not kill it without your OK.";
 
         if (hit is null)
         {

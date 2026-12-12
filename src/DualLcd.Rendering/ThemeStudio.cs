@@ -75,6 +75,17 @@ public static class ThemeStudio
         return bmp;
     }
 
+    public static SKBitmap FoundIt(SizePx size, string name)
+    {
+        var bmp = new SKBitmap(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        using var canvas = new SKCanvas(bmp);
+        canvas.Clear(new SKColor(18, 42, 74));
+        using var paint = Text(SKColors.White, Math.Clamp(size.Width / 14f, 16, 48));
+        canvas.DrawText(name, 24, size.Height / 2f, paint);
+        canvas.DrawText("Do you see this picture?", 24, size.Height / 2f + paint.TextSize + 8, Text(Amber, paint.TextSize * 0.5f));
+        return bmp;
+    }
+
     public static SKBitmap Identify(SizePx size, string label, SKColor color)
     {
         var bmp = new SKBitmap(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);

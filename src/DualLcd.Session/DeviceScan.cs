@@ -13,11 +13,13 @@ public static class DeviceScan
         var seen = new HashSet<(int Vid, int Pid)>();
         foreach (var port in serialPorts)
         {
-            if (!PanelCatalog.Match(port.Vid, port.Pid).Any(m => m.Transport == TransportKind.UsbSerial))
+            bool catalog = PanelCatalog.Match(port.Vid, port.Pid).Any(m => m.Transport == TransportKind.UsbSerial);
+            bool candidate = !catalog && port.Vid == 0x33C3 && port.Pid != 0xF101;
+            if (!catalog && !candidate)
                 continue;
             if (!seen.Add((port.Vid, port.Pid)))
                 continue;
-            list.Add(new DetectedUsb(port.Vid, port.Pid, port.Port, port.Port, "usbser"));
+            list.Add(new DetectedUsb(port.Vid, port.Pid, port.Port, port.Port, "usbser", candidate));
         }
         foreach (var hid in hidPresent)
         {

@@ -395,7 +395,7 @@ public static class DiagnosticsReport
         sb.AppendLine("Notes:");
         foreach (var note in notes)
             sb.AppendLine("  " + note);
-        sb.AppendLine("Dual LCD does not kill vendor apps. Use Release device to drop our handle.");
+        sb.AppendLine("Dual LCD does not kill vendor apps unless you click Close It Completely. Use Release device to drop our handle.");
         return sb.ToString();
     }
 }

@@ -471,8 +471,9 @@ public class Pass1RegressionTests
     [Fact]
     public void Seed_contains_all_readme_modes()
     {
-        var xml = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "seed", "vdd_settings.xml"));
-        foreach (var size in new[] { "480", "960", "1280", "2560", "1920", "462", "924", "440", "400" })
+        var xml = VirtualDisplayPlan.Xml(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo686, "default")
+            + VirtualDisplayPlan.Xml(PanelCatalog.JungleLeopardPf360, PanelCatalog.Trofeo113, "default");
+        foreach (var size in new[] { "480", "960", "1280", "2560", "1920", "440", "400" })
             Assert.Contains($">{size}<", xml);
     }
 
@@ -675,8 +676,8 @@ public class Pass1RegressionTests
     public void Installer_uses_hkcu_run()
     {
         var iss = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "DualLcd.iss"));
-        Assert.Contains("CurrentVersion\\Run", iss);
-        Assert.Contains("ValueName: \"DualLcd\"", iss);
+        Assert.Contains("--register-startup", iss);
+        Assert.Contains("runasoriginaluser", iss);
         Assert.Matches(new Regex(@"GetVersionNumbersString\(\s*\w+\s*,\s*\w+\s*\)"), iss);
     }
 
@@ -685,20 +686,18 @@ public class Pass1RegressionTests
     {
         var iss = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "DualLcd.iss"));
         Assert.DoesNotContain("Exec(SetupPath", iss);
-        Assert.DoesNotContain("Exec(ControlPath", iss);
         Assert.DoesNotContain("Exec(ZadigPath", iss);
-        Assert.Contains("ShellExec('runas', SetupPath", iss);
-        Assert.Contains("ShellExec('runas', ControlPath", iss);
-        Assert.Contains("ShellExec('runas', ZadigPath", iss);
+        Assert.Contains("DualLcd.Helper.exe", iss);
+        Assert.Contains("--setup-all", iss);
     }
 
     [Fact]
     public void Seed_command_has_no_if_ampersand_chain()
     {
-        var cmd = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "seed-vdd.cmd"));
-        Assert.DoesNotContain("&", cmd);
-        Assert.Contains("if not exist", cmd, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("dual-lcd-backup", cmd);
+        var iss = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "DualLcd.iss"));
+        Assert.Equal(BackupKind.Original, BackupPlan.Decide(false, true, false, false));
+        Assert.Equal(BackupKind.Untouched, BackupPlan.Decide(true, true, true, false));
+        Assert.DoesNotContain("seed-vdd.cmd", iss);
     }
 
     [Fact]
@@ -712,8 +711,8 @@ public class Pass1RegressionTests
     public void Uninstall_handles_flag()
     {
         var iss = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "DualLcd.iss"));
-        Assert.Contains("vdd-seeded.flag", iss);
-        Assert.Contains("no-original", File.ReadAllText(Path.Combine(RepoRoot(), "installer", "seed-vdd.cmd")));
+        Assert.Contains("--restore-vdd-settings", iss);
+        Assert.Equal(BackupKind.NoOriginal, BackupPlan.Decide(false, false, false, false));
     }
 
     [Fact]

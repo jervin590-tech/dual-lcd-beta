@@ -18,6 +18,10 @@ public sealed class ScreenProfile
     public bool ForceTrofeo686 { get; set; }
     public string? BackgroundPath { get; set; }
     public string? ThemeJson { get; set; }
+    public string? UserUsb { get; set; }
+    public string? SerialProfile { get; set; }
+    public string? InstanceHash { get; set; }
+    public bool Hidden { get; set; }
 
     public static ScreenProfile CreateDefault(string slot, PanelModel panel, string themeId) => new()
     {

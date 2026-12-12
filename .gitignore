@@ -8,4 +8,3 @@ TestResults/
 artifacts/
 .dotnet/
 *.DotSettings.user
-dist/

@@ -1,6 +1,6 @@
 # Dual LCD
 
-One Windows desktop app for a Jungle Leopard PF 360 cooler screen and a Thermalright Trofeo Vision LCD. Both can be attached at once. With nothing plugged in, simulation still runs every theme, the telemetry layout, and the Wallpaper Engine preview.
+One Windows desktop app for a Jungle Leopard PF 360 cooler screen and a Thermalright Trofeo Vision LCD. Both can be attached at once. The installed app looks for the screens immediately. Demo Mode, from inside the app, still draws every theme when you want a sample.
 
 The window is Avalonia on .NET 8 so the core builds and tests on Windows and Linux. USB, NVML, ADLX, DXGI, and the virtual-display driver are Windows-only.
 
@@ -57,6 +57,8 @@ In Wallpaper Engine:
 4. Arrange each virtual monitor so it only touches a physical monitor at a corner.
 5. Wallpaper Engine monitor list: assign a wallpaper per virtual display. Do not group or clone it with another monitor.
 6. Wallpaper Engine → Settings → Performance, **low-end preset**: frame-rate limit **30 FPS**. **Other application maximized / fullscreen = Pause** on the virtual monitors (the LCD keeps the last frame; a telemetry HUD still updates). Prefer video or light-scene wallpapers, low quality and post-processing, audio processing off, and a resolution no larger than the virtual monitor. Leave HDR off, scale at 100%, and Extend rather than Duplicate. Turn Night Light, colour profiles, and desktop icons off on the virtual monitors. A 2× fallback mode uses about four times the pixels.
+
+Dual LCD does not close another company's app unless you click **Close & Connect** and then confirm **Close it completely**. The installer can start Dual LCD with Windows (on by default; clear the checkbox to skip it). Removing Dual LCD asks before it removes PawnIO, and the answer defaults to No. The Trofeo screen driver in this beta is self-signed; a public release uses an EV certificate and Microsoft attestation (`installer/drivers/SIGNING.md`).
 7. In Dual LCD set that screen to **Virtual Monitor**. The optional telemetry HUD draws CPU and GPU on top of the captured wallpaper.
 
 ## Run and build

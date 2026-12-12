@@ -313,10 +313,8 @@ public class Pass3RegressionTests
     [Fact]
     public void Seed_vdd_rerun_keeps_original_flag()
     {
-        var cmd = File.ReadAllText(Path.Combine(Repo(), "installer", "seed-vdd.cmd"));
-        var flag = cmd.IndexOf("if exist \"%FLAG%\"", StringComparison.OrdinalIgnoreCase);
-        var copy = cmd.IndexOf("dual-lcd-backup", StringComparison.OrdinalIgnoreCase);
-        Assert.True(flag >= 0 && flag < copy);
+        Assert.Equal(BackupKind.Untouched, BackupPlan.Decide(true, true, true, false));
+        Assert.Equal(BackupKind.NoOriginal, BackupPlan.Decide(false, false, false, false));
     }
 
     private static byte[] TwoSensors(DateTimeOffset poll)

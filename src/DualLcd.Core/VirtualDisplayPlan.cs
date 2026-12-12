@@ -46,9 +46,9 @@ public static class VirtualDisplayPlan
                     new XElement("g_refresh_rate", 60),
                     new XElement("g_refresh_rate", 30)),
                 resolutions,
-                new XElement("options",
-                    new XElement("HDRPlus", "false"),
-                    new XElement("SDR10bit", "false"))));
+                new XElement("colour",
+                    new XElement("SDR10bit", "false"),
+                    new XElement("HDRPlus", "false"))));
         return doc.ToString();
     }
 
@@ -126,6 +126,53 @@ public static class CornerLock
     /// </summary>
     public static (int X, int Y) Touch(int primaryRight, int primaryBottom) =>
         (primaryRight, primaryBottom);
+
+    public static IReadOnlyList<(int X, int Y)> Plan(IReadOnlyList<(int X, int Y, int W, int H)> physical, IReadOnlyList<SizePx> virtualSizes)
+    {
+        int right = 0;
+        int bottom = 0;
+        foreach (var rect in physical)
+        {
+            right = Math.Max(right, rect.X + rect.W);
+            bottom = Math.Max(bottom, rect.Y + rect.H);
+        }
+        var placed = new List<(int X, int Y)>();
+        int x = right;
+        int y = bottom;
+        foreach (var size in virtualSizes)
+        {
+            placed.Add((x, y));
+            x += size.Width;
+            y += size.Height;
+        }
+        return placed;
+    }
+
+    /// <summary>
+    /// Fallback when Windows will not keep corner-only contact: the first virtual screen sits
+    /// right of the physical desktop on the bottom row, the next ones edge-adjacent to it.
+    /// </summary>
+    public static IReadOnlyList<(int X, int Y)> EdgePlan(IReadOnlyList<(int X, int Y, int W, int H)> physical, IReadOnlyList<SizePx> virtualSizes)
+    {
+        int right = 0;
+        int bottom = 0;
+        foreach (var rect in physical)
+        {
+            right = Math.Max(right, rect.X + rect.W);
+            bottom = Math.Max(bottom, rect.Y + rect.H);
+        }
+        var placed = new List<(int X, int Y)>();
+        int x = right;
+        foreach (var size in virtualSizes)
+        {
+            placed.Add((x, Math.Max(0, bottom - size.Height)));
+            x += size.Width;
+        }
+        return placed;
+    }
+
+    public static bool Matches(IReadOnlyList<(int X, int Y)> wanted, IReadOnlyList<(int X, int Y)> actual) =>
+        wanted.Count == actual.Count && wanted.Zip(actual).All(pair => pair.First == pair.Second);
 
     public static bool TouchesWithoutOverlap(int primaryRight, int primaryBottom, int virtualWidth, int virtualHeight)
     {

@@ -1,0 +1,75 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DualLcd.App.AdvancedPane">
+  <ScrollViewer>
+    <StackPanel Margin="18" Spacing="14">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="Advanced &amp; Support" FontSize="20" FontWeight="SemiBold"/>
+        <Button Grid.Column="1" Content="Close" Click="OnClose"/>
+      </Grid>
+
+      <TextBlock Text="Status" FontWeight="SemiBold" FontSize="15"/>
+      <TextBlock Text="{Binding JungleStatus}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
+      <TextBlock Text="{Binding TrofeoStatus}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
+      <TextBlock Text="{Binding FpsText}" Foreground="#9AA4B5"/>
+      <TextBlock Text="{Binding ResolutionText}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
+      <TextBlock Text="{Binding HelperState}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
+
+      <TextBlock Text="Tools" FontWeight="SemiBold" FontSize="15"/>
+      <WrapPanel>
+        <Button Content="Retry connection" Click="OnRetry" Margin="0,0,8,8"/>
+        <Button Content="Release device to other app" Click="OnRelease" Margin="0,0,8,8"/>
+        <Button Content="Ignore the other app" Click="OnIgnore" Margin="0,0,8,8"/>
+        <Button Content="Find My Screen" Click="OnFind" Margin="0,0,8,8"/>
+      </WrapPanel>
+      <TextBlock Text="Trofeo model" Foreground="#9AA4B5"/>
+      <ComboBox SelectedIndex="{Binding TrofeoModelIndex}" MinWidth="240">
+        <ComboBoxItem Content="Trofeo Vision 6.86 inch"/>
+        <ComboBoxItem Content="Trofeo Vision 9.16 inch"/>
+        <ComboBoxItem Content="Trofeo Vision 11.3 inch"/>
+      </ComboBox>
+      <StackPanel Spacing="4" IsVisible="{Binding ShowTrofeo113}">
+        <TextBlock Text="11.3 inch picture height" Foreground="#9AA4B5"/>
+        <ComboBox SelectedIndex="{Binding Trofeo113Index}" MinWidth="240">
+          <ComboBoxItem Content="440 px (default)"/>
+          <ComboBoxItem Content="400 px"/>
+          <ComboBoxItem Content="480 px"/>
+        </ComboBox>
+      </StackPanel>
+      <ToggleSwitch Content="Draw sensors over the virtual screen" IsChecked="{Binding Overlay}"/>
+
+      <TextBlock Text="Sensors" FontWeight="SemiBold" FontSize="15"/>
+      <TextBlock Text="{Binding TelemetryText}" TextWrapping="Wrap" FontFamily="Consolas,monospace" FontSize="12" Foreground="#9AA4B5"/>
+      <TextBlock Text="{Binding PawnText}" TextWrapping="Wrap" Foreground="#9AA4B5"/>
+
+      <TextBlock Text="Virtual Display" FontWeight="SemiBold" FontSize="15"/>
+      <TextBlock Text="Graphics card for the virtual screens" Foreground="#9AA4B5"/>
+      <ComboBox ItemsSource="{Binding GpuNames}" SelectedIndex="{Binding GpuIndex}" MinWidth="240"/>
+      <Button Content="Set Up Virtual Display again" Click="OnVirtualSetup"/>
+      <TextBlock Text="{Binding VirtualText}" TextWrapping="Wrap" FontSize="12" Foreground="#7A8496"/>
+
+      <TextBlock Text="Log" FontWeight="SemiBold" FontSize="15"/>
+      <TextBox Text="{Binding NotesText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Height="180" FontFamily="Consolas,monospace" FontSize="11"/>
+      <WrapPanel>
+        <Button Content="Open log folder" Click="OnOpenLogs" Margin="0,0,8,8"/>
+        <Button Content="Export diagnostics" Click="OnExport" Margin="0,0,8,8"/>
+      </WrapPanel>
+
+      <Expander Header="Developer">
+        <StackPanel Spacing="8">
+          <ToggleSwitch Content="Demo Mode (simulated screens, same as --simulate)" IsChecked="{Binding Simulation}"/>
+          <Button Content="Copy manual virtual display PowerShell script" Click="OnCopyScript"/>
+          <Button Content="Save settings now" Click="OnSave"/>
+        </StackPanel>
+      </Expander>
+
+      <Border Background="#12151C" CornerRadius="8" Padding="12">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Content="Copy Support Info" Click="OnCopySupport"/>
+          <TextBlock Text="{Binding CopiedText}" VerticalAlignment="Center" Foreground="#7FD18B"/>
+        </StackPanel>
+      </Border>
+      <TextBlock Text="Support info hides your user name, PC name and device serial numbers." TextWrapping="Wrap" FontSize="12" Foreground="#7A8496"/>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

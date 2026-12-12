@@ -49,7 +49,7 @@ public static class PanelCatalog
         new SizePx(1920, 462),
         new SizePx(1920, 462),
         new SizePx(3840, 924),
-        "LY bulk. Native picture is 1920×462. Needs WinUSB (Zadig or a one-time TRCC install). Virtual fallback is 2× because 462 is under 640.");
+        "LY bulk. Native picture is 1920×462. Dual LCD sets up the screen driver. Virtual fallback is 2× because 462 is under 640.");
 
     public static readonly PanelModel Trofeo916Ly1 = new(
         "trofeo-9.16-ly1",
@@ -88,6 +88,15 @@ public static class PanelCatalog
 
     public static IReadOnlyList<PanelModel> Match(int vid, int pid) =>
         All.Where(p => p.Usb.Vid == vid && p.Usb.Pid == pid).ToArray();
+
+    public static ScreenFamily? MatchFamily(int vid, int pid)
+    {
+        if (vid == 0x33C3 && pid != 0xF101)
+            return ScreenFamily.JungleLeopard;
+        if (vid == 0x0416 && pid is 0x5302 or 0x5408 or 0x5409)
+            return ScreenFamily.Trofeo;
+        return null;
+    }
 
     public static IReadOnlyList<PanelModel> ForFamily(ScreenFamily family) =>
         All.Where(p => p.Family == family).ToArray();

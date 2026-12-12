@@ -17,12 +17,17 @@ public sealed class SerialByteLink : IByteLink, IDisposable
     private readonly SerialPort _port;
 
     public SerialByteLink(string portName)
+        : this(portName, HongtaiCodec.Baud, HongtaiCodec.DtrEnable, HongtaiCodec.RtsEnable)
     {
-        _port = new SerialPort(portName, HongtaiCodec.Baud, Parity.None, HongtaiCodec.DataBits, StopBits.One)
+    }
+
+    public SerialByteLink(string portName, int baud, bool dtr, bool rts)
+    {
+        _port = new SerialPort(portName, baud, Parity.None, HongtaiCodec.DataBits, StopBits.One)
         {
             Handshake = Handshake.None,
-            DtrEnable = HongtaiCodec.DtrEnable,
-            RtsEnable = HongtaiCodec.RtsEnable,
+            DtrEnable = dtr,
+            RtsEnable = rts,
             ReadTimeout = 50,
             WriteTimeout = HongtaiCodec.WriteTimeoutMs,
         };
@@ -63,6 +68,8 @@ public sealed class SerialByteLink : IByteLink, IDisposable
 
     public void DiscardInput() => _port.DiscardInBuffer();
     public void Dispose() => _port.Dispose();
+
+    public static IReadOnlyList<(string Port, int Vid, int Pid)> ScanPortsWmi() => ScanPorts();
 
     public static IReadOnlyList<(string Port, int Vid, int Pid)> ScanPorts()
     {

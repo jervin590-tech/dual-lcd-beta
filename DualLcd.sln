@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -20,6 +20,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DualLcd.Platform", "src\DualLcd.Platform\DualLcd.Platform.csproj", "{0FFE5628-391D-4A76-AED6-28B33F398E43}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DualLcd.App", "src\DualLcd.App\DualLcd.App.csproj", "{B01D1305-474F-4AEA-AFDF-6FF6D5F97029}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DualLcd.Helper", "src\DualLcd.Helper\DualLcd.Helper.csproj", "{966F1BF2-69D0-41E0-978C-00FA594ACFF2}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -58,6 +60,10 @@ Global
 		{B01D1305-474F-4AEA-AFDF-6FF6D5F97029}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B01D1305-474F-4AEA-AFDF-6FF6D5F97029}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B01D1305-474F-4AEA-AFDF-6FF6D5F97029}.Release|Any CPU.Build.0 = Release|Any CPU
+		{966F1BF2-69D0-41E0-978C-00FA594ACFF2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{966F1BF2-69D0-41E0-978C-00FA594ACFF2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{966F1BF2-69D0-41E0-978C-00FA594ACFF2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{966F1BF2-69D0-41E0-978C-00FA594ACFF2}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{0ACB9142-3D45-4F74-9D63-180F0036B8A4} = {5B245C19-BA8A-4342-A46A-7302FD129BB8}
@@ -67,5 +73,6 @@ Global
 		{B2CF42A3-B650-46C7-90AC-FEBEF04AE9BE} = {05EEE8F6-4B3E-4354-B4B4-DE1342DC73DA}
 		{0FFE5628-391D-4A76-AED6-28B33F398E43} = {5B245C19-BA8A-4342-A46A-7302FD129BB8}
 		{B01D1305-474F-4AEA-AFDF-6FF6D5F97029} = {5B245C19-BA8A-4342-A46A-7302FD129BB8}
+		{966F1BF2-69D0-41E0-978C-00FA594ACFF2} = {5B245C19-BA8A-4342-A46A-7302FD129BB8}
 	EndGlobalSection
 EndGlobal

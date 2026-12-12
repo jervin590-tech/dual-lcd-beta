@@ -2,7 +2,7 @@ name: Windows installer
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'turnkey-*']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -20,11 +20,11 @@ jobs:
           dotnet-version: 8.0.x
       - name: Compile the Windows platform on Linux
         run: dotnet build DualLcd.sln -c Release -p:DualLcdWindows=true
+      - name: Tests on Linux
+        run: dotnet test DualLcd.sln -c Release
 
   installer:
-    runs-on: windows-latest
-    permissions:
-      contents: write
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -44,15 +44,73 @@ jobs:
             "PATH=$env:Path" | Out-File -FilePath $env:GITHUB_ENV -Append
           }
 
-      - name: Restore with the lock file and build
+      - name: Restore with the lock file and build (Windows platform on)
         shell: pwsh
         run: |
           dotnet restore DualLcd.sln --locked-mode
-          dotnet build DualLcd.sln -c Release --no-restore
+          dotnet build DualLcd.sln -c Release --no-restore -p:DualLcdWindows=true
 
-      - name: Test, publish, installer, and portable zip
+      - name: Fetch pinned payloads
         shell: pwsh
-        run: ./scripts/build-installer.ps1 -RequireIscc
+        run: ./scripts/fetch-prereqs.ps1
+
+      - name: Build and sign the Trofeo driver catalog
+        shell: pwsh
+        env:
+          TROFEO_SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX }}
+          TROFEO_SIGN_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: |
+          if ($env:TROFEO_SIGN_PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:TROFEO_SIGN_PFX_BASE64))
+            ./scripts/sign-trofeo-driver.ps1 -PfxPath $pfx -PfxPassword $env:TROFEO_SIGN_PASSWORD
+          } else {
+            ./scripts/sign-trofeo-driver.ps1
+          }
+
+      - name: Test, publish, sign (when a certificate is set), installer, and portable zip
+        shell: pwsh
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX }}
+          DUALLCD_SIGN_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: |
+          if ($env:SIGN_PFX_BASE64) {
+            $env:DUALLCD_SIGN_PFX = Join-Path $env:RUNNER_TEMP 'authenticode.pfx'
+            [IO.File]::WriteAllBytes($env:DUALLCD_SIGN_PFX, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          }
+          ./scripts/build-installer.ps1 -RequireIscc
+
+      - name: Smoke test the installer payloads
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'dual-lcd-smoke'
+          $log = Join-Path $env:RUNNER_TEMP 'setup.log'
+          $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="" /DIR="' + $target + '" /LOG="' + $log + '"'
+          $run = Start-Process -FilePath 'dist\DualLcd-Setup.exe' -ArgumentList $arguments -Wait -PassThru
+          if ($run.ExitCode -ne 0 -and $run.ExitCode -ne 3010) { Get-Content $log -Tail 80; throw "Setup exit $($run.ExitCode)" }
+          $expected = @{
+            'payloads\PawnIO_setup.exe'   = '1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032'
+            'payloads\vdd-driver-x64.zip' = '9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066'
+          }
+          foreach ($name in $expected.Keys) {
+            $path = Join-Path $target $name
+            if (-not (Test-Path $path)) { throw "Installer did not lay down $name" }
+            $hash = (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant()
+            if ($hash -ne $expected[$name]) { throw "$name hash $hash" }
+          }
+          foreach ($name in @('dual-lcd-trofeo.inf', 'dual-lcd-trofeo.cat', 'dual-lcd-trofeo.cer')) {
+            $laid = Join-Path $target "payloads\$name"
+            if (-not (Test-Path $laid)) { throw "Installer did not lay down payloads\$name" }
+            $want = (Get-FileHash -Algorithm SHA256 "installer\drivers\$name").Hash
+            $got = (Get-FileHash -Algorithm SHA256 $laid).Hash
+            if ($want -ne $got) { throw "payloads\$name hash $got does not match $want" }
+            Write-Output "$($got.ToLowerInvariant())  payloads\$name"
+          }
+          foreach ($name in @('DualLcd.exe', 'DualLcd.Helper.exe', 'DualLcd.Helper.exe.sha256')) {
+            if (-not (Test-Path (Join-Path $target $name))) { throw "Installer did not lay down $name" }
+          }
+          Get-ChildItem -Recurse $target -File | Where-Object { $_.Name -match 'USBLCD' } | ForEach-Object { throw "Forbidden name $($_.FullName)" }
+          Select-String -Path $log -Pattern 'helper:|Setup helper exit' | Select-Object -Last 40
 
       - uses: actions/upload-artifact@v4
         with:
@@ -63,31 +121,31 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
-      - name: Publish GitHub Release
-        if: github.event_name != 'pull_request'
-        shell: pwsh
+  release:
+    needs: [compile-windows-api, installer]
+    # A v* tag publishes that tag. A push to main publishes v0.2.0-beta once (skipped when it already exists).
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      DEFAULT_TAG: v0.2.0-beta
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DualLcd-windows
+          path: dist
+      - name: Publish GitHub Release (public, latest, not a draft)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          COMMIT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $tag = 'v0.1.0-beta'
-          if ($env:REF_TYPE -eq 'tag') { $tag = $env:REF_NAME }
-          $files = @('dist/DualLcd-Setup.exe', 'dist/DualLcd-win-x64-portable.zip', 'dist/SHA256SUMS.txt')
-          $exists = $false
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) { $exists = $true }
-          $global:LASTEXITCODE = 0
-          if ($exists) {
-            gh release upload $tag @files --clobber
-            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
-          }
-          else {
-            $notes = "Dual LCD beta build from commit $env:COMMIT_SHA.`n`nDownload DualLcd-Setup.exe and run it (per-user install, no admin needed for the app itself). A portable zip and SHA-256 checksums are attached."
-            $createArgs = @('release', 'create', $tag) + $files + @('--title', "Dual LCD $tag", '--notes', $notes, '--latest')
-            if ($env:REF_TYPE -ne 'tag') { $createArgs += @('--target', $env:COMMIT_SHA) }
-            gh @createArgs
-            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
-          }
+          set -euo pipefail
+          TAG="$DEFAULT_TAG"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then TAG="$GITHUB_REF_NAME"; fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it alone."
+            exit 0
+          fi
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Dual LCD $TAG" --notes "Download DualLcd-Setup.exe and run it. One Windows permission prompt sets up everything. SHA-256 sums are in SHA256SUMS.txt." DualLcd-Setup.exe DualLcd-win-x64-portable.zip SHA256SUMS.txt

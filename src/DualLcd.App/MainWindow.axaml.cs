@@ -52,6 +52,7 @@ public partial class MainWindow : Window
             try
             {
                 _model.RefreshPreview();
+                _model.UiTick();
             }
             catch (Exception ex)
             {
@@ -88,7 +89,10 @@ public partial class MainWindow : Window
         if (OperatingSystem.IsWindows())
             _host?.Start();
         if (OperatingSystem.IsWindows())
+        {
             ListenForShow();
+            Win32Properties.AddWndProcHookCallback(this, OnWndProc);
+        }
         if (App.StartHidden)
         {
             _timer.Stop();
@@ -99,6 +103,15 @@ public partial class MainWindow : Window
                 && _model.Desk.Jungle.Mode != ScreenMode.VirtualMonitor
                 && _model.Desk.Trofeo.Mode != ScreenMode.VirtualMonitor);
         }
+    }
+
+    private const uint WmDisplayChange = 0x007E;
+
+    private IntPtr OnWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmDisplayChange && OperatingSystem.IsWindows())
+            TurnkeyPlatform.NoteDisplayChange();
+        return IntPtr.Zero;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -182,6 +195,14 @@ public partial class MainWindow : Window
         }
         _renderRun = false;
         _timer.Stop();
+        try
+        {
+            _model.FlushSave();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            CrashLog.Write("Settings were not saved on exit: " + ex.Message);
+        }
         var shutdownError = ShutdownSequence.Run(
             () => _render.Join(2000),
             () =>
@@ -195,42 +216,86 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private void OnPickJungle(object? sender, RoutedEventArgs e) { _model.JungleSelected = true; _model.Page = "Preview"; }
-    private void OnPickTrofeo(object? sender, RoutedEventArgs e) { _model.JungleSelected = false; _model.Page = "Preview"; }
-    private void OnPreview(object? sender, RoutedEventArgs e) => _model.Page = "Preview";
-    private void OnSensors(object? sender, RoutedEventArgs e) => ShowNote("Sensors", _model.TelemetryText + "\n\n" + _model.PawnText);
-    private void OnVirtual(object? sender, RoutedEventArgs e) => ShowNote("Virtual displays", _model.VirtualText + "\n\n" + _model.Script());
-    private void OnSettings(object? sender, RoutedEventArgs e)
+    private void OnPickJungle(object? sender, RoutedEventArgs e) => _model.JungleSelected = true;
+    private void OnPickTrofeo(object? sender, RoutedEventArgs e) => _model.JungleSelected = false;
+    private void OnDemo(object? sender, RoutedEventArgs e)
     {
-        _model.ExportDiagnostics();
-        ShowNote("Settings", "Diagnostics were written under " + _model.LogFolder + ".\nSimulation is " + (_model.Simulation ? "on" : "off") + ".\nClose hides to the tray. Exit is on the tray menu once the icon is installed on Windows.\nAutostart is the HKCU Run value DualLcd with --startup.");
+        if (_model.Desk.IsDemo)
+            _model.ExitDemo();
+        else
+            _model.EnterDemo();
     }
-    private void OnIdentify(object? sender, RoutedEventArgs e) => _model.Identify();
-    private void OnRelease(object? sender, RoutedEventArgs e) => _model.Release();
-    private void OnAsk(object? sender, RoutedEventArgs e)
+    private void OnExitDemo(object? sender, RoutedEventArgs e) => _model.ExitDemo();
+    private void OnAdvanced(object? sender, RoutedEventArgs e) => _model.AdvancedOpen = !_model.AdvancedOpen;
+    private void OnIdentify(object? sender, RoutedEventArgs e)
     {
-        var names = VendorCloser.Targets(_model.Desk.Processes, _model.Selected.Family);
-        _model.Desk.AddNote(names.Count == 0
-            ? "No vendor window to ask. Dual LCD does not kill other programs."
-            : "Asked " + string.Join(", ", names) + " to close with WM_CLOSE. Dual LCD does not kill them.");
-        if (OperatingSystem.IsWindows())
-            VendorWindow.CloseByName(names);
+        _model.Selected.IdentifyStyle = IdentifyStyle.FoundIt;
+        _model.Selected.IdentifyUntil = DateTimeOffset.Now.AddSeconds(15);
     }
-    private void OnRetry(object? sender, RoutedEventArgs e) => _model.Retry();
-    private void OnIgnore(object? sender, RoutedEventArgs e) => _model.Ignore();
-    private void OnSave(object? sender, RoutedEventArgs e) => _model.Save();
-
-    private async void OnBackground(object? sender, RoutedEventArgs e)
+    private void OnPrimary(object? sender, RoutedEventArgs e)
+    {
+        if (_model.Surface.PrimaryAction == "Copy Support Info")
+            OnCopySupport(sender, e);
+        else
+            _model.RunPrimary();
+    }
+    private void OnFixCard(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is FixCardState card)
+            _model.RunFixCard(card);
+    }
+    private void OnFind(object? sender, RoutedEventArgs e) => _model.OpenFinder();
+    private void OnFinderClose(object? sender, RoutedEventArgs e) => _model.CloseFinder();
+    private async void OnFinderRescan(object? sender, RoutedEventArgs e) => await _model.RescanFinder();
+    private void OnFinderSave(object? sender, RoutedEventArgs e) => _model.FinderSave();
+    private void OnFinderNotThis(object? sender, RoutedEventArgs e) => _model.FinderNotThis();
+    private void OnFinderAct(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is FinderRow row)
+            _model.FinderAct(row);
+    }
+    private async void OnCopySupport(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Clipboard is not { } clipboard)
+                return;
+            await clipboard.SetTextAsync(_model.SupportText());
+            _model.NoteCopied();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _model.Desk.AddNote("Support info was not copied: " + ex.Message);
+        }
+    }
+    private void OnWallpaper(object? sender, RoutedEventArgs e) => _model.OpenWallpaper();
+    private void OnWallpaperDone(object? sender, RoutedEventArgs e) => _model.CloseWallpaper();
+    private void OnOpenEngine(object? sender, RoutedEventArgs e) => _model.LaunchWallpaperEngine();
+    private void OnObsidian(object? sender, RoutedEventArgs e) => _model.ThemeIndex = (int)BuiltInTheme.Obsidian;
+    private void OnCrimson(object? sender, RoutedEventArgs e) => _model.ThemeIndex = (int)BuiltInTheme.Crimson;
+    private void OnRotate(object? sender, RoutedEventArgs e)
+    {
+        _model.Selected.Rotation = _model.Selected.Rotation switch
+        {
+            MountRotation.Deg0 => MountRotation.Deg90,
+            MountRotation.Deg90 => MountRotation.Deg180,
+            MountRotation.Deg180 => MountRotation.Deg270,
+            _ => MountRotation.Deg0,
+        };
+    }
+    private async void OnPhoto(object? sender, RoutedEventArgs e)
     {
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Background",
+                Title = "My Photo or GIF",
                 AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.gif"] }],
             });
             if (files.Count == 0)
                 return;
+            _model.Selected.Theme = BuiltInTheme.Graphite;
             _model.Selected.BackgroundPath = files[0].TryGetLocalPath();
             _model.Desk.LoadBackground(_model.Selected, DateTimeOffset.Now);
         }

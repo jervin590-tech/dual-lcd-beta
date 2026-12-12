@@ -1,0 +1,5 @@
+Place optional offline copies here before building the installer:
+PawnIO_setup.exe
+VirtualDriverControl-2.0.1-x64.exe
+zadig-2.9.exe
+If a file is absent, the installer downloads that official release and checks its SHA-256.
