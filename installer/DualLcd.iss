@@ -82,7 +82,6 @@ Filename: "{app}\DualLcd.Helper.exe"; Parameters: "--restore-vdd-settings --pipe
 Filename: "{app}\DualLcd.Helper.exe"; Parameters: "--remove-vdd --pipe-none"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveVdd"
 Filename: "{app}\DualLcd.Helper.exe"; Parameters: "--unbind-winusb --vid 0416 --pid 5408 --pipe-none"; Flags: runhidden waituntilterminated; RunOnceId: "UnbindTrofeo5408"
 Filename: "{app}\DualLcd.Helper.exe"; Parameters: "--unbind-winusb --vid 0416 --pid 5409 --pipe-none"; Flags: runhidden waituntilterminated; RunOnceId: "UnbindTrofeo5409"
-Filename: "{app}\{#MyAppExe}"; Parameters: "--unregister-startup"; Flags: runhidden runasoriginaluser waituntilterminated; RunOnceId: "UnregisterStartup"
 
 [Code]
 var
@@ -177,6 +176,9 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;
 begin
+  if CurUninstallStep = usUninstall then
+    { The Run-key entry belongs to the signed-in user, so it is removed as that user, not as the elevated admin. }
+    ExecAsOriginalUser(ExpandConstant('{app}\{#MyAppExe}'), '--unregister-startup', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   if (CurUninstallStep = usUninstall) and RemovePawnIo then
     Exec(ExpandConstant('{app}\DualLcd.Helper.exe'), '--remove-pawnio --pipe-none', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
