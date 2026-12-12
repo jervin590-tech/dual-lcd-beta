@@ -1,4 +1,531 @@
-[... earlier output omitted: 528 lines, 20538 characters dropped from the start ...]
+#if DUALLCD_WINDOWS
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+using System.Text;
+using DualLcd.Core;
+using DualLcd.Protocols;
+using DualLcd.Rendering;
+using DualLcd.Session;
+using SkiaSharp;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+
+namespace DualLcd.Platform.Windows;
+
+public static class WindowsRuntimeHost
+{
+    private static CancellationTokenSource? _linked;
+    private static Thread? _transport;
+    private static Thread? _trofeo;
+    private static Thread? _telemetry;
+    private static Thread? _capture;
+    private static readonly object _jungleLock = new();
+    private static readonly object _trofeoLock = new();
+    private static IDisposable? _jungleHandle;
+    private static IDisposable? _trofeoHandle;
+    private static IntPtr _deviceNotify;
+    private static LhmGpuSession? Sensors;
+    private static readonly ScanClock Scans = new();
+    private static List<DetectedUsb> _lastDevices = [];
+    private static string[] _lastNames = [];
+    private static readonly ManualResetEventSlim HandlesClosed = new(true);
+    private static IntPtr _powerRegistration;
+    private static long _lastNetIn;
+    private static long _lastNetOut;
+    private static DateTimeOffset _lastNetAt;
+
+    public static void Start(ScreenDesk desk, CancellationToken token)
+    {
+        _linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var cancel = _linked.Token;
+        Sensors = new LhmGpuSession(desk.GpuSession);
+        RegisterPower(desk);
+        DeviceNotify.Register(ref _deviceNotify);
+        _transport = StartThread("DualLcd.Transport", ThreadPriority.Normal, () => TransportLoop(desk, cancel));
+        _trofeo = StartThread("DualLcd.Trofeo", ThreadPriority.Normal, () => TrofeoLoop(desk, cancel));
+        _telemetry = StartThread("DualLcd.Telemetry", ThreadPriority.BelowNormal, () => { ProcessBudget.MarkWorker(); TelemetryLoop(desk, cancel); });
+        _capture = StartThread("DualLcd.Capture", ThreadPriority.BelowNormal, () => { ProcessBudget.MarkWorker(); CaptureLoop(desk, cancel); });
+    }
+
+    private static Thread StartThread(string name, ThreadPriority priority, ThreadStart body)
+    {
+        var thread = new Thread(body) { IsBackground = true, Name = name, Priority = priority };
+        thread.Start();
+        return thread;
+    }
+
+    public static void Stop()
+    {
+        try
+        {
+            _linked?.Cancel();
+            try
+            {
+                _transport?.Join(TimeSpan.FromSeconds(3));
+                _trofeo?.Join(TimeSpan.FromSeconds(3));
+                _telemetry?.Join(TimeSpan.FromSeconds(3));
+                _capture?.Join(TimeSpan.FromSeconds(3));
+            }
+            catch (Exception)
+            {
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (_powerRegistration != IntPtr.Zero)
+                {
+                    PowerUnregisterSuspendResumeNotification(_powerRegistration);
+                    _powerRegistration = IntPtr.Zero;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                Sensors?.Dispose();
+            }
+            catch (Exception)
+            {
+            }
+            Sensors = null;
+            DeviceNotify.Unregister(ref _deviceNotify);
+            _transport = null;
+            _trofeo = null;
+            _telemetry = null;
+            _capture = null;
+        }
+    }
+
+    private static void TransportLoop(ScreenDesk desk, CancellationToken cancel)
+    {
+        while (!cancel.IsCancellationRequested)
+        {
+            if (desk.Simulation)
+            {
+                HandlesClosed.Set();
+                var demoNow = DateTimeOffset.UtcNow;
+                if (Scans.Due(demoNow, TimeSpan.FromSeconds(3)))
+                {
+                    try
+                    {
+                        _lastDevices = Scan();
+                        desk.Poll(demoNow, _lastDevices, []);
+                    }
+                    catch (Exception ex)
+                    {
+                        desk.AddNote("Demo scan: " + ex.Message);
+                    }
+                }
+                WaitTransport(cancel, 200, HostSignals.Jungle);
+                continue;
+            }
+            var now = DateTimeOffset.UtcNow;
+            try
+            {
+            List<DetectedUsb> devices = _lastDevices;
+            string[] names = [];
+            bool opening = desk.Jungle.Link.Phase is PanelPhase.Backoff or PanelPhase.Handshake
+                || desk.Trofeo.Link.Phase is PanelPhase.Backoff or PanelPhase.Handshake;
+            bool held = desk.Jungle.Link.Phase == PanelPhase.HeldByOtherApp || desk.Trofeo.Link.Phase == PanelPhase.HeldByOtherApp;
+            bool streaming = desk.Jungle.Link.Phase == PanelPhase.Streaming && desk.Trofeo.Link.Phase == PanelPhase.Streaming;
+            if (Scans.Due(now, ScanSchedule.Interval(opening, held, streaming)))
+            {
+                devices = Scan();
+                _lastDevices = devices;
+                bool denied = _deniedJungle || _deniedTrofeo;
+                if (!ScanSchedule.WantProcessList(streaming, denied))
+                {
+                    names = _lastNames;
+                    goto polled;
+                }
+                names = VendorProcessNames();
+                _lastNames = names;
+                polled:
+                desk.Poll(now, devices, names, _deniedJungle, _deniedTrofeo);
+                _deniedJungle = false;
+                _deniedTrofeo = false;
+            }
+            lock (_jungleLock)
+            {
+                _jungleHandle = OpenIfHandshake(desk, desk.Jungle, _jungleHandle, now, devices);
+                WriteIfDue(desk, desk.Jungle, _jungleHandle, now);
+                if (desk.Jungle.Link.CloseHandles)
+                {
+                    _jungleHandle?.Dispose();
+                    _jungleHandle = null;
+                    desk.Jungle.Link.ConsumeCloseRequest();
+                }
+            }
+            }
+            catch (Exception ex)
+            {
+                desk.AddNote("Transport: " + ex.Message);
+                WaitTransport(cancel, 500, HostSignals.Jungle);
+            }
+            if (!desk.Jungle.Link.CloseHandles && !desk.Trofeo.Link.CloseHandles)
+                HandlesClosed.Set();
+            WaitTransport(cancel, TransportWait(desk), HostSignals.Jungle);
+        }
+        lock (_jungleLock)
+        {
+            _jungleHandle?.Dispose();
+            _jungleHandle = null;
+        }
+    }
+
+    private static void TrofeoLoop(ScreenDesk desk, CancellationToken cancel)
+    {
+        while (!cancel.IsCancellationRequested)
+        {
+            if (desk.Simulation)
+            {
+                WaitTransport(cancel, 200, HostSignals.Trofeo);
+                continue;
+            }
+            var now = DateTimeOffset.UtcNow;
+            try
+            {
+                lock (_trofeoLock)
+                {
+                    _trofeoHandle = OpenIfHandshake(desk, desk.Trofeo, _trofeoHandle, now, _lastDevices);
+                    WriteIfDue(desk, desk.Trofeo, _trofeoHandle, now);
+                    if (desk.Trofeo.Link.CloseHandles)
+                    {
+                        _trofeoHandle?.Dispose();
+                        _trofeoHandle = null;
+                        desk.Trofeo.Link.ConsumeCloseRequest();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                desk.AddNote("Transport: " + ex.Message);
+            }
+            WaitTransport(cancel, TransportWait(desk), HostSignals.Trofeo);
+        }
+        lock (_trofeoLock)
+        {
+            _trofeoHandle?.Dispose();
+            _trofeoHandle = null;
+        }
+    }
+
+    private static string[] VendorProcessNames()
+    {
+        var names = new List<string>();
+        foreach (var needle in VendorLock.JungleProcesses.Concat(VendorLock.TrofeoProcesses).Concat(VendorLock.SharedProcesses))
+        {
+            Process[] found;
+            try
+            {
+                found = Process.GetProcessesByName(needle);
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+            foreach (var proc in found)
+            {
+                names.Add(proc.ProcessName);
+                proc.Dispose();
+            }
+        }
+        return names.ToArray();
+    }
+
+    private static int TransportWait(ScreenDesk desk)
+    {
+        int next = (int)desk.NextWake(DateTimeOffset.UtcNow).TotalMilliseconds;
+        if (next < 15)
+            return 15;
+        return next > 1000 ? 1000 : next;
+    }
+
+    private static void WaitTransport(CancellationToken cancel, int milliseconds, EventWaitHandle frame)
+    {
+        if (HostSignals.Devices.WaitOne(0))
+            HostSignals.Devices.Reset();
+        WaitHandle.WaitAny([cancel.WaitHandle, frame, HostSignals.Devices], milliseconds);
+    }
+
+    private static IDisposable? OpenIfHandshake(ScreenDesk desk, ScreenChannel channel, IDisposable? current, DateTimeOffset now, IReadOnlyList<DetectedUsb> devices)
+    {
+        if (channel.Link.Phase != PanelPhase.Handshake || current != null)
+            return current;
+        HandlesClosed.Reset();
+        SerialByteLink? link = null;
+        HidPanelLink? hid = null;
+        TrofeoBulkPort? bulk = null;
+        try
+        {
+            if (channel.Family == ScreenFamily.JungleLeopard)
+            {
+                var usb = channel.EffectiveUsb;
+                var port = devices.FirstOrDefault(d => d.Vid == usb.Vid && d.Pid == usb.Pid)?.Port;
+                if (string.IsNullOrWhiteSpace(port))
+                {
+                    desk.MarkTransportClosed(channel, now, "COM port not resolved");
+                    return null;
+                }
+                var line = SerialLadder.Parse(channel.SerialProfile);
+                link = new SerialByteLink(port, line.Baud, line.Dtr, line.Rts);
+                var session = new HongtaiSession(link, usb.Pid, channel.Framebuffer, PerformancePlan.PfResend, new SleepPacer());
+                var identity = session.Open();
+                if (!desk.ApplyHongtaiIdentity(channel, identity))
+                {
+                    try { session.Close(); } catch (Exception) { }
+                    link.Dispose();
+                    return null;
+                }
+                var opened = link;
+                link = null;
+                return new SerialSession(opened, session);
+            }
+            if (channel.Model.Transport is TransportKind.LyBulk or TransportKind.Ly1Bulk)
+            {
+                bulk = TrofeoBulkPort.TryOpen(channel.Model.Usb.Vid, channel.Model.Usb.Pid, out var bulkError);
+                if (bulk == null)
+                {
+                    if (channel.Model.Usb.Pid is 0x5408 or 0x5409)
+                        desk.SetDriverNeeded(channel, true);
+                    throw new InvalidOperationException(bulkError ?? "The screen driver is not ready.");
+                }
+                var info = bulk.Handshake(channel.Model.Transport == TransportKind.Ly1Bulk ? TrofeoBulkKind.Ly1 : TrofeoBulkKind.Ly);
+                desk.ApplyTrofeoLy(info);
+                var opened = bulk;
+                bulk = null;
+                return opened;
+            }
+            if (channel.Model.Transport == TransportKind.Hid)
+            {
+                hid = HidPanelLink.TryOpen(channel.Model.Usb.Vid, channel.Model.Usb.Pid, out var error);
+                if (hid == null)
+                    throw new InvalidOperationException(error ?? "HID open failed.");
+                hid.WriteReports([TrofeoHid.HandshakeReport()]);
+                var reply = hid.Read(513);
+                if (!TrofeoHid.TryParse(reply, out var pm, out var sub, out _))
+                    throw new InvalidOperationException("Trofeo handshake was not understood.");
+                desk.ApplyTrofeoHid(channel, pm, sub);
+                var opened = hid;
+                hid = null;
+                return opened;
+            }
+            return current;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            link?.Dispose();
+            hid?.Dispose();
+            bulk?.Dispose();
+            channel.Link.Held(ex.Message, HeldReason.PortBusy, now);
+            if (channel.Family == ScreenFamily.JungleLeopard)
+                _deniedJungle = true;
+            else
+                _deniedTrofeo = true;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            link?.Dispose();
+            hid?.Dispose();
+            bulk?.Dispose();
+            desk.MarkTransportClosed(channel, now, ex.Message);
+            return null;
+        }
+    }
+
+    private static bool _deniedJungle;
+    private static bool _deniedTrofeo;
+    private static int _jungleSeq;
+    private static int _trofeoSeq;
+    private static int _jungleResend;
+    private static int _trofeoResend;
+
+    private static void WriteIfDue(ScreenDesk desk, ScreenChannel channel, IDisposable? transport, DateTimeOffset now)
+    {
+        if (transport == null || channel.Link.Phase != PanelPhase.Streaming)
+            return;
+        TransportGuard.Write(desk, channel, now, () =>
+        {
+            if (transport is SerialSession serial)
+            {
+                bool fresh = channel.FrameSeq != _jungleSeq && channel.LastJpeg != null;
+                bool resend = channel.ResendSeq != _jungleResend && channel.LastWire != null;
+                if (fresh)
+                {
+                    serial.Session.Show(channel.LastJpeg!, now);
+                    _jungleSeq = channel.FrameSeq;
+                    _jungleResend = channel.ResendSeq;
+                }
+                else if (resend)
+                {
+                    if (channel.LastWire != null)
+                        serial.Session.ResendCached(channel.LastWire, now);
+                    else
+                        serial.Session.Resend(now);
+                    _jungleResend = channel.ResendSeq;
+                }
+                else if (serial.Session.KeepaliveDue(now))
+                    serial.Session.Resend(now);
+                var scratch = new byte[64];
+                int n = serial.Link.Read(scratch);
+                if (n > 0)
+                    serial.Session.Ingest(scratch.AsSpan(0, n));
+                if (channel.Model.Usb.Pid == 0x7788 && channel.Brightness != channel.SentBrightness)
+                {
+                    serial.Session.SetBrightness(channel.Brightness);
+                    channel.SentBrightness = channel.Brightness;
+                }
+                if (serial.Session.Fault != null)
+                    desk.MarkTransportClosed(channel, now, serial.Session.Fault);
+            }
+            else if (transport is HidPanelLink hid && channel.LastWire != null && (channel.FrameSeq != _trofeoSeq || channel.ResendSeq != _trofeoResend))
+            {
+                hid.WriteReports(TrofeoHid.Reports(channel.LastWire));
+                _trofeoSeq = channel.FrameSeq;
+                _trofeoResend = channel.ResendSeq;
+            }
+            else if (transport is TrofeoBulkPort bulk && channel.LastWire != null && (channel.FrameSeq != _trofeoSeq || channel.ResendSeq != _trofeoResend))
+            {
+                bulk.WriteFrame(channel.LastWire);
+                _trofeoSeq = channel.FrameSeq;
+                _trofeoResend = channel.ResendSeq;
+            }
+        });
+    }
+
+    private static List<DetectedUsb> Scan()
+    {
+        var hid = new List<(int Vid, int Pid)>();
+        var bulk = new List<(int Vid, int Pid, string Path)>();
+        foreach (var model in PanelCatalog.All)
+        {
+            if (model.Transport == TransportKind.Hid
+                && HidSharp.DeviceList.Local.GetHidDevices(model.Usb.Vid, model.Usb.Pid).Any())
+                hid.Add((model.Usb.Vid, model.Usb.Pid));
+            if (model.Transport is TransportKind.LyBulk or TransportKind.Ly1Bulk
+                && TrofeoBulkPort.IsPresent(model.Usb.Vid, model.Usb.Pid, out var path))
+                bulk.Add((model.Usb.Vid, model.Usb.Pid, path ?? model.Usb.Text));
+        }
+        return DeviceScan.Build(SerialPortInventory.Scan(), hid, bulk).ToList();
+    }
+
+    private static void TelemetryLoop(ScreenDesk desk, CancellationToken cancel)
+    {
+        while (!cancel.IsCancellationRequested)
+        {
+            try
+            {
+                if (desk.Simulation || Sensors == null || !desk.NeedsTelemetry())
+                {
+                    cancel.WaitHandle.WaitOne(PerformancePlan.TelemetryMilliseconds);
+                    continue;
+                }
+                var gpu = Sensors.Read(desk.ChosenGpu, null, null, desk.UseHwinfo);
+                GpuSensors? adlx = null;
+                GpuSensors? counters = null;
+                if (gpu is not { Ok: true })
+                {
+                    adlx = AdlxGpu.TryRead(desk.ChosenGpu);
+                    if (adlx is not { Ok: true })
+                        counters = GpuCounters.TryRead();
+                }
+                var chain = GpuTelemetryChain.Select(gpu?.Vendor ?? GpuVendor.Unknown, gpu, adlx, counters);
+                if (desk.UseHwinfo && (chain == null || chain.CoreTempC == null || chain.HotspotTempC == null))
+                {
+                    var readings = HwinfoReader.TryRead(desk.ChosenGpu);
+                    if (readings != null && chain != null)
+                        chain = HwinfoGpuOverride.Apply(chain, readings, true);
+                }
+                var now = DateTimeOffset.UtcNow;
+                NoteGame(now);
+                var sample = BuildSample(desk, now, chain);
+                NoteGpuHeat(sample.GpuUsagePercent, now);
+                desk.SetLiveTelemetry(sample);
+                if (_hwCacheAt == default || now - _hwCacheAt >= TimeSpan.FromSeconds(30))
+                {
+                    desk.SetPawn(PawnIoProbe.Read());
+                    desk.SetAdapters(VideoControllers());
+                    _hwCacheAt = now;
+                }
+                int vm = (desk.Jungle.Mode == ScreenMode.VirtualMonitor ? 1 : 0) + (desk.Trofeo.Mode == ScreenMode.VirtualMonitor ? 1 : 0);
+                if (desk.ChosenGpu != null && vm > 0)
+                {
+                    try
+                    {
+                        Displays.OnGpu(desk.ChosenGpu, command => { VddPipe.Send(command); }, vm);
+                    }
+                    catch (Exception ex)
+                    {
+                        desk.AddNote("Virtual display pipe: " + ex.Message);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                desk.AddNote("Telemetry: " + ex.Message);
+            }
+            cancel.WaitHandle.WaitOne(PerformancePlan.TelemetryMilliseconds);
+        }
+    }
+
+    private static DateTimeOffset _hwCacheAt;
+    private static DateTimeOffset _qunsAt;
+    private static DateTimeOffset _quietSince;
+    private static int _hotSamples;
+    private static DateTimeOffset _coolSince;
+
+    private static void NoteGame(DateTimeOffset now)
+    {
+        if (PerformancePlan.Mode != PerfMode.Auto || now - _qunsAt < TimeSpan.FromSeconds(3))
+            return;
+        _qunsAt = now;
+        if (SHQueryUserNotificationState(out int state) != 0)
+            return;
+        bool busy = PerformancePlan.GameIsActive(state);
+        if (busy)
+        {
+            PerformancePlan.AutoInGame = true;
+            _quietSince = default;
+            return;
+        }
+        if (!PerformancePlan.AutoInGame)
+            return;
+        if (_quietSince == default)
+            _quietSince = now;
+        else if (now - _quietSince >= TimeSpan.FromSeconds(10))
+            PerformancePlan.AutoInGame = false;
+    }
+
+    private static void NoteGpuHeat(double usage, DateTimeOffset now)
+    {
+        if (usage >= 90)
+        {
+            _hotSamples++;
+            _coolSince = default;
+            if (_hotSamples >= 3)
+                PerformancePlan.GpuHot = true;
+            return;
+        }
+        _hotSamples = 0;
+        if (!PerformancePlan.GpuHot)
+            return;
+        if (usage < 75)
+        {
+            if (_coolSince == default)
+                _coolSince = now;
+            else if (now - _coolSince >= TimeSpan.FromSeconds(5))
+                PerformancePlan.GpuHot = false;
+        }
+        else
+            _coolSince = default;
+    }
 
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int state);
