@@ -425,7 +425,7 @@ public class ProfileTests
             Assert.Equal(40, again.Jungle.Brightness);
             Assert.Equal(ScreenMode.VirtualMonitor, again.Trofeo.Mode);
 
-            var log = new RollingLog(dir, maxFiles: 2, maxBytes: 1200);
+            using var log = new RollingLog(dir, maxFiles: 2, maxBytes: 1200);
             for (int i = 0; i < 40; i++)
                 log.Write(new string('x', 100));
             Assert.True(File.Exists(Path.Combine(dir, "dual-lcd.1.log")));

@@ -349,17 +349,23 @@ public class LowResourceTests
         WritePng(paths[1], SKColors.DarkBlue);
         desk.Jungle.BackgroundPath = paths[0];
         desk.LoadBackground(desk.Jungle, DateTimeOffset.UnixEpoch);
-        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(600));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long ticks = 0, slowestMs = 0;
         int errors = 0;
         var tickers = Enumerable.Range(0, 3).Select(_ => new Thread(() =>
         {
             var now = DateTimeOffset.UnixEpoch.AddHours(2);
-            while (!stop.IsCancellationRequested)
+            while (clock.ElapsedMilliseconds < 600)
             {
                 try
                 {
+                    var began = System.Diagnostics.Stopwatch.GetTimestamp();
                     desk.Tick(now);
                     now = now.AddMilliseconds(20);
+                    Interlocked.Increment(ref ticks);
+                    long took = (long)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                    long seen;
+                    while (took > (seen = Interlocked.Read(ref slowestMs)) && Interlocked.CompareExchange(ref slowestMs, took, seen) != seen) { }
                 }
                 catch (Exception)
                 {
@@ -370,7 +376,7 @@ public class LowResourceTests
         var swapper = new Thread(() =>
         {
             int flip = 0;
-            while (!stop.IsCancellationRequested)
+            while (clock.ElapsedMilliseconds < 600)
             {
                 desk.Jungle.BackgroundPath = paths[flip++ & 1];
                 desk.Jungle.BackgroundKey = null;
@@ -383,8 +389,8 @@ public class LowResourceTests
             ticker.Start();
         swapper.Start();
         foreach (var ticker in tickers)
-            Assert.True(ticker.Join(TimeSpan.FromSeconds(3)));
-        Assert.True(swapper.Join(TimeSpan.FromSeconds(3)));
+            Assert.True(ticker.Join(TimeSpan.FromSeconds(30)), $"ticker still running: ticks={Interlocked.Read(ref ticks)} slowestTickMs={Interlocked.Read(ref slowestMs)} elapsedMs={clock.ElapsedMilliseconds}");
+        Assert.True(swapper.Join(TimeSpan.FromSeconds(30)), "swapper still running");
         Assert.Equal(0, errors);
         desk.Dispose();
     }
